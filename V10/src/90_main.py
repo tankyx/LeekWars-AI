@@ -109,6 +109,9 @@ def plan_uses(plan):
     return used
 
 
+FIX_RECAST = False      # leftover TP: never recast a chip made only of non-stacking lasting effects (it replaces itself)
+
+
 def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     """Leftover TP after the plan: attacks the engine says are legal from the
     final cell, then ready self chips. Returns a compact trace."""
@@ -151,7 +154,11 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
                             trace.append('+%s:%s' % (it.name[:6], r)); done = True
                             break
                 elif it.cooldown_now() == 0 and m.canUseChip(it.obj, tgt_ent):   # live: the plan cast chips
+                    if FIX_RECAST and it.rep_cap <= 1 and used is not None and used.get(it.id, 0) >= 1:
+                        continue        # a non-stacking lasting effect (tranquilizer): a second cast only replaces it
                     r = m.useChip(it.obj, tgt_ent)
+                    if FIX_RECAST and used is not None:
+                        used[it.id] = used.get(it.id, 0) + 1
                     if r is not None and r > 0:
                         trace.append('+%s:%s' % (it.name[:6], r)); done = True
                         break
@@ -164,6 +171,24 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
             r = m.useChipOnCell(it.obj, m.cell.id) if not it.weapon else None
             if r is not None and r > 0:
                 trace.append('+%s:%s' % (it.name[:6], r))
+    if SWORD_AIR and B is not None and air_useful(B, cx, m.cell.id):
+        # the TP still left: swings at an empty cell next to us (stacking shield on the caster)
+        for it in air_items(items):
+            n = used.get(it.id, 0) if used is not None else 0
+            while n < it.max_uses:
+                held = m.weapon
+                sw = 0 if (held is not None and held.id == it.id) else 1
+                if it.cost + sw > m.tp:
+                    break
+                tgt = air_cell(m.cell.id)
+                if tgt is None:
+                    break
+                if sw:
+                    m.setWeapon(it.obj)
+                r = m.useWeaponOnCell(tgt)
+                if r is None or r <= 0:
+                    break
+                n += 1; trace.append('+%s~:%s' % (it.name[:6], r))
     return ' '.join(trace)
 
 
@@ -268,6 +293,8 @@ def turn():
                         rr[0]['life'] - a2['life'], g[6], g[7], over()))
             except Exception as ex:
                 log('V10R error ' + str(ex)[:200])
+        if DEEP_K and cxl is not None and cxl.deep_log:
+            log('V10D T%d %s' % (Fight.turn, cxl.deep_log))
         if cxl is not None:
             log('V10H T%d their heal capacity next turn %.0f' % (Fight.turn, cxl.b_heal_next))
         if cxl is not None and info and info[0] <= 0:

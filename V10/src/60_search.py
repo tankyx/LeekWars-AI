@@ -68,6 +68,10 @@ REPLY_RET_W = 1.0
 CHK_N = 1 if CPU_STOP else 7     # reply-cell loops: budget check every (CHK_N + 1) cells in range
 CHK_E = 0 if CPU_STOP else 3     # end-cell loop: every (CHK_E + 1) cells; the clock build checks more often
 REPLY_CUT = False
+DEEP_K = 0               # DEEP_K: when the turn's search ends with budget to spare, the DEEP_K best (plan, end cell)
+                         # candidates are scored again with the thorough reply model - every cell of their walk
+                         # (as REPLY_FULL), their jump / teleport (as TELE_REPLY), the cell we vacate (as REPLY_VACATE) -
+                         # and the best of those is played. 0 = off (live)
 REPLY_VACATE = False     # their walk may cross / stop on the cell we started our turn on, when our plan leaves it
                          # (it was counted as blocked: 16% of the reply damage we failed to predict, ladder 2026-11-09..16)
 END_LOCAL = False
@@ -76,6 +80,41 @@ END_LOCAL_SCAN = 30      # reachable cells checked for LoS per firing cell
 LOS_TRIES = 3            # REPLY_FULL: cells per geometry class tried for LoS
 if REPLY_LOS:
     geo = geo_ev         # only these builds pay the enemy-view test on every geometry lookup
+# 2026-11-18 twin study (the 16 mages at 2900+, 40 fights each): 12 carry a plain sword and swing it at EMPTY cells,
+# two a turn - its on-caster effect (raw relative shield 8%, 2 turns, stacking, no RES needed) lands whatever the
+# target (engine Attack: "always caster"). They also spend ~3 TP a turn on heals (serum: 4 turns of heal for 8 TP)
+# where our mage spent 1.5.
+SWORD_AIR = False        # air swings: as a plan prefix from the start cell, and with the TP left after the plan
+HOT_PREFIX = False       # a heal over time gets its own plan prefix (the "best heal" pick counts one tick only)
+HOT_W = 0.0              # plan credit for the heal over time we queue on ourselves, per own max life, at the weight of
+                         # certain damage (as queued poison on them counts at 0.5): the leaf only sees one reply, a
+                         # serum pays over four turns. 0 = off (live)
+AIR_MIN_DIRECT = 300.0   # their direct damage per turn (kit) from which a swing is worth its TP
+SELF_SHIELDS = {E_ABS_SHIELD, E_REL_SHIELD, E_RAW_ABS, E_RAW_REL}
+
+
+def air_items(items):
+    """SWORD_AIR: weapons carrying a shield effect flagged on-caster."""
+    return [it for it in items if it.weapon and any(x[4] and x[0] in SELF_SHIELDS for x in it.fx)]
+
+
+def air_cell(cell):
+    """An empty walkable cell next to `cell` (the target of an air swing), or None."""
+    x, y = cxy(cell)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        n = Field.cellFromXY(x + dx, y + dy)
+        if n is not None and not n.obstacle and n.empty:
+            return n.id
+    return None
+
+
+def air_useful(B, cx, cell):
+    """Worth a swing: they deal direct damage and can reach `cell` within the shield's two turns."""
+    if cx is None or B is None or (B.get('kit') or (0, 0.0))[1] < AIR_MIN_DIRECT:
+        return False
+    return dist(cell, B['cell']) <= 2 * B.get('mp_live', 0) + cx.b_maxr + cx.b_tele_r
+
+
 STALL_W = 0.01     # per cell beyond our attack range, ramping over the first 8 turns (draws are losses of talent)
 # draw breaking: at turn 64 both alive = draw, so waiting loses value as the
 # fight drags on. Pressure multiplies the damage-now and anti-stall terms:
@@ -170,8 +209,9 @@ def _dp_pack(usable, tp, weapon, vals):
     """Exact packing: per item a use count (0..cap; chips on a cooldown at most once), each weapon other
     than the held one paying its +1 TP switch once, maximising the summed one-use values under `tp` (group
     knapsack, ~items x TP x uses steps). None when greedy is already exact: one item, or everything fits."""
-    if len(usable) < 2:
-        return None
+    if len(usable) < 2 or tp < 0:
+        return None                 # tp < 0: a prefix dearer than our TP (shackled) - max() over an empty range raised
+                                    # and the whole turn fell back to "walk in and shoot" (10 of 3,731 ladder fights)
     full = sum(it.cost * _cap(it) + (1 if it.weapon and it.id != weapon else 0) for it in usable)
     if full <= tp:
         return None
@@ -277,6 +317,8 @@ class Ctx:
         self.b_tele_r = max([it.maxr for it in self.b_tele] + [0])
         self.rings = {}        # amputated -> landing distances worth trying (TELE_REPLY)
         self.cut = False       # an enemy_options call ran out of budget (REPLY_CUT)
+        self.deep = False      # the thorough reply model (DEEP_K second pass)
+        self.deep_log = ''
         self.lends = {}        # (cell, mp) -> hidden end cells near it (END_LOCAL)
         self.replies = {}
         self.b_opts = {}       # (our cell, tp, mp) -> enemy attack options
@@ -322,6 +364,19 @@ class Ctx:
             r = reachable(self.B0['cell'], mp, None if k == mp else a0)
             self.b_reach[k] = [(c,) + cxy(c) for c, st in sorted(r.items(), key=lambda kv: kv[1])]
         return self.b_reach[k]
+
+    def deep_ctx(self):
+        """DEEP_K: this turn's context with the thorough reply model and its own reply caches."""
+        d = Ctx.__new__(Ctx)
+        for k, v in vars(self).items():
+            setattr(d, k, v)
+        d.deep = True; d.cut = False
+        d.replies = {}; d.b_opts = {}; d.b_reach = {}; d.b_xy = {}; d.rings = {}
+        d.b_tele = sorted([it for it in self.B0['items'] if E_TELEPORT in it.types and it.current_cooldown() <= 1],
+                          key=lambda i: i.cost)
+        d.b_tele_r = max([it.maxr for it in d.b_tele] + [0])
+        d.enemy_cells = d.enemy_cells_v
+        return d
 
     def walk_xy(self, mp):
         r = self.b_xy.get(mp)
@@ -381,7 +436,7 @@ def enemy_options(cx, our_cell, tp, mp, amp=False):
     area = [it for it in cx.b_area if not it.weapon] if amp else cx.b_area
     _EV[0] = cx.B0['id'] if REPLY_LOS else None
     try:
-        if REPLY_FULL:
+        if REPLY_FULL or cx.deep:
             _options_full(cx, our_cell, tp, mp, amp, off, maxr, area, opts, tried)
         else:
             _options_near(cx, our_cell, tp, mp, amp, off, maxr, area, opts, tried)
@@ -991,8 +1046,32 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
             prefixes.append([('use', it, cell0) for it in best_heal + buffs])
     if shields:
         prefixes.append([('use', it, cell0) for it in shields[:2]])
+    if HOT_PREFIX:
+        hot = [it for it in heals if it not in best_heal and any(e[0] == E_HEAL and (e[3] or 0) > 1 for e in it.effects)]
+        if hot and HOT_W:
+            # its own prefix once a whole tick would land on missing life
+            tick = sum(avg(e) for e in hot[0].effects if e[0] == E_HEAL) * (1 + max(0, A['cur']['wisdom']) / 100.0)
+            if A['max'] - A['life'] < tick:
+                hot = []
+        if hot:
+            prefixes.append([('use', hot[0], cell0)])
+            if best_heal:
+                prefixes.append([('use', it, cell0) for it in best_heal + hot[:1]])
+    air = None; air_pre = -1
+    if SWORD_AIR:
+        sw = air_items(items)
+        if sw and air_useful(B, cx, cell0):
+            a_it = sw[0]; a_sw = 0 if a_it.id == weapon0 else 1
+            a_n = min(2, a_it.max_uses, (tp0 - a_sw) // max(1, a_it.cost))
+            a_tgt = air_cell(cell0) if a_n > 0 else None
+            if a_tgt is not None:
+                air = (a_it, a_tgt, a_sw)
+                air_pre = len(prefixes)
+                prefixes.append([('use', a_it, a_tgt)] * a_n)
     # net TP: a TP buff in the prefix pays its TP back before the attack is packed
     pre_costs = [sum(st[1].cost - tp_gain(st[1], A) for st in pre) for pre in prefixes]
+    if air_pre >= 0:
+        pre_costs[air_pre] += 2 * air[2]       # the switch to the sword, and one back for the attack that follows
     plans = []; groups = []
     pcache = {}
 
@@ -1258,6 +1337,10 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                 if it.cost <= tp:
                     st.append(('use', it, cell0)); tp -= it.cost
             add(st, 'self')
+            if air is not None:
+                a_n = min(2, air[0].max_uses, (tp - air[2]) // max(1, air[0].cost))
+                if a_n > 0:
+                    add(st + [('use', air[0], air[1])] * a_n, 'self')
     add([], 'none')
     if t == 1:
         vit = [it for it in ready_self if E_VITALITY in it.types]
@@ -1291,6 +1374,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     while any(k < len(v) for v in by_g.values()):
         order += [v[k] for v in by_g.values() if k < len(v)]; k += 1
     best = (-1.0, None, None); evaluated = 0
+    cands = []                 # DEEP_K: (value, value - leaf value, plan, end cell, firing cell, A1, B1, dealt)
     pr = pressure(t)
     k_aggr = AGGR * pr * AGGRO
     if BUFF_COMMIT and (A['cur'].get('strength', 0) > A['strength'] or A['cur'].get('magic', 0) > A['magic']):
@@ -1320,6 +1404,12 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
         lasting = 0.5 * (B1['pf'] - B['pf']) + max(0.0, B1['burn'] - B['burn'])
         healable = 0.0 if B1.get('unheal') else min(dealt, cx.b_heal_next)
         self_lost = max(0.0, A['life'] - A1['life'])
+        hot_gain = 0.0
+        if HOT_W:
+            g1 = A1['groups'].get('heal_ot', 0) - A['groups'].get('heal_ot', 0)
+            if g1 > 0:             # per-turn heal queued by this plan x its turns
+                hot_gain = g1 * max([e[3] or 1 for s_ in plan if s_[0] == 'use' for e in s_[1].effects
+                                     if e[0] == E_HEAL and (e[3] or 0) > 1] + [1])
         n_end = 0
         ends = end_cells(cx, c1, reach, ecell)
         if END_LOCAL and sim['mp'] > 0:
@@ -1343,7 +1433,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                 if pl is None or pl < 0 or pl > sim['mp']:
                     continue
             if B1['life'] <= 0:
-                v = 1.1
+                v = 1.1; lv = None
             else:
                 if sig is None:
                     sig = (state_sig(A1), state_sig(B1), B1['cell'], bool(B1.get('unheal')), bool(B1.get('amputated')),
@@ -1351,6 +1441,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                 v = leaf(cx, A1, B1, e, t, sig)
                 if REPLY_CUT and cx.cut:
                     break              # their options were cut by the budget: this leaf saw no reply
+                lv = v
             # certain damage now is worth more than the model's uncertain future; lasting damage
             # counts too (queued poison at half - REMOVED poison (superinfection, liberation) is
             # lost future damage, so no clip at 0 -, max HP burned by nova / erosion in full);
@@ -1360,6 +1451,8 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
             # weighs like the damage we deal: attacking into a reflect is not "free"
             if self_lost > 0:
                 v -= k_aggr * self_lost / a_max
+            if hot_gain > 0:
+                v += k_aggr * HOT_W * hot_gain / a_max
             # anti-stall: ending far outside our attack range costs a little, more as the fight drags
             if de > maxr:
                 v -= stall * (de - maxr) * ramp
@@ -1374,6 +1467,8 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
             if IDLE[0] >= (3 if AGGRO <= 1.0 else 1) and d_now > maxr:
                 v += ENGAGE_W * pr * AGGRO * (d_now - de)
             evaluated += 1
+            if DEEP_K and lv is not None:
+                cands.append((v, v - lv, plan, e, c1, A1, B1, dealt))
             if dealt > 0:
                 cx.n_atk += 1
                 if v > cx.best_atk[0]:
@@ -1381,4 +1476,39 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
             if v > best[0]:
                 best = (v, plan + ([('move', e)] if e != c1 else []),
                         (dealt, Field.cellDistance(e, ecell), bool(Field.lineOfSight(e, ecell)), cx.last_reply))
+    if DEEP_K and cands and best[1] is not None and best[0] < 1.1 and not cx.cut and not over():
+        best = deep_pass(cx, cands, best, t, ecell)
     return best, evaluated
+
+
+def deep_pass(cx, cands, best, t, ecell):
+    """DEEP_K: score the best candidates again with the thorough reply model, in the order of their first score,
+    until the budget ends; the best of those scored that way is played. A candidate whose reply search was cut
+    by the budget does not count (it saw too few replies)."""
+    cands.sort(key=lambda c: -c[0])
+    cxd = cx.deep_ctx()
+    top = None; n = 0; first = None
+    for v0, bonus, plan, e, c1, A1, B1, dealt in cands[:DEEP_K]:
+        if over():
+            break
+        lv = _leaf(cxd, A1, B1, e, t)
+        if cxd.cut:
+            break
+        n += 1
+        v = lv + bonus
+        if first is None:
+            first = (v0, v, 0.0, cxd.last_reply)
+        if top is None or v > top[0]:
+            top = (v, plan, e, c1, dealt, cxd.last_reply, v0)
+    if top is None:
+        cx.deep_log = 'deep 0/%d' % min(DEEP_K, len(cands))
+        return best
+    v, plan, e, c1, dealt, reply, v0 = top
+    changed = v0 < first[0]
+    cx.deep_log = 'deep %d/%d first %.3f->%.3f reply %.0f->%.0f%s' % (
+        n, min(DEEP_K, len(cands)), first[0], first[1], best[2][3], first[3],
+        (' | switched to %.3f->%.3f reply %.0f' % (v0, v, reply)) if changed else '')
+    if not changed:
+        return (best[0], best[1], (best[2][0], best[2][1], best[2][2], first[3]))
+    return (v, plan + ([('move', e)] if e != c1 else []),
+            (dealt, Field.cellDistance(e, ecell), bool(Field.lineOfSight(e, ecell)), reply))
