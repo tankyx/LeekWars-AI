@@ -15,37 +15,70 @@ from lw_api import LWSession
 import xp_farm as xf
 
 ACCTS = {'brocanteur2': [135764, 136165], 'brocanteur3': [135765, 136166]}   # owner added a second leek 2026-11-14
-# total-stat targets in order (first unmet gets the capital). Owner 2026-11-06: every new point into TP (10 TP was
-# the bottleneck - two shots a turn); the spender keeps the capital until the next TP point is affordable
-PLAN = [('strength', 200), ('tp', 99)]
-# owner 2026-11-13: twin test - NotPetya (brocanteur3) puts its capital into life up to 600 total (opponents at its
-# level average 565 life against our 320) and carries stalactite instead of rock; WannaCrypt stays the control
-PLANS = {135765: [('strength', 200), ('life', 600), ('tp', 99)],
-         # second leeks (ILOVEYOU / Emotet, level 1 on 2026-11-14): damage first, then a life cushion, 12 TP, more life
-         136165: [('strength', 200), ('life', 400), ('tp', 12), ('life', 600), ('tp', 99)],
-         136166: [('strength', 200), ('life', 400), ('tp', 12), ('life', 600), ('tp', 99)]}
-# kit ladder of the second leeks (owner 2026-11-14 "build them"): (level, 'weapon' | 'chip', market item id, item it
-# replaces or None), bought with the account's habs when missing (~60k in total) and equipped as the leek levels.
-# It ends on the first leeks' kit: machine gun + laser; pebble, protein, rock, motivation, flash, flame
-KIT_LEEKS = (136165, 136166)
-KIT = [(1, 'weapon', 37, None), (8, 'weapon', 38, None), (27, 'weapon', 45, 37), (38, 'weapon', 42, 45),
-       (2, 'chip', 1, None), (3, 'chip', 3, None), (4, 'chip', 19, None), (6, 'chip', 8, None), (9, 'chip', 2, None),
-       (10, 'chip', 21, None), (13, 'chip', 7, 1), (14, 'chip', 15, 2), (24, 'chip', 6, 3), (29, 'chip', 5, 21)]
+# total-stat targets in order (first unmet gets the capital; TP / MP wait until the next point is affordable).
+# 2026-11-19 build pass (owner: "update the builds"): the twin test (NotPetya's life build ~370 talent against the TP
+# build's ~215) and local runs against clones of their real opponents (TP 15 / life 546: 12 of 16, TP 12 / life 1086:
+# 16 of 16) both say life before TP. Totals include the components (spring +20 STR, propulsor +1 MP, apple +100 life).
+PLAN = [('strength', 220), ('life', 500), ('tp', 11), ('mp', 4), ('tp', 12), ('life', 1500), ('strength', 320), ('life', 99999)]
+PLANS = {}
+# kit by priority: a leek carries the first max_weapons / max_chips items it has the level for (template, level);
+# missing ones are bought with the account's habs. Chips: stalactite, flame, flash, protein, shield, helmet, cure,
+# spark (the only damage without line of sight), rock, motivation, then bandage, pebble, ice, shock. Local runs could
+# not separate shield + helmet from bandage + spark (19-21 wins of 32 each), so the kit carries a bit of both.
+WEAPONS = [(42, 38), (38, 8), (45, 27), (37, 1)]            # laser, machine gun, magnum, pistol
+CHIPS = [(30, 50), (5, 29), (6, 24), (8, 6), (20, 35), (21, 10), (4, 20), (18, 19), (7, 13), (15, 14),
+         (3, 3), (19, 4), (2, 9), (1, 2)]
+# components by level, crafted from the account's own recipes and stock when it has them (nothing is bought):
+# apple +100 life, spring +20 STR +40 AGI, ram +4 chip slots, fan +40 frequency, cd +40 WIS, core +4 cores,
+# propulsor +1 MP (-30 RES), motherboard +2 chip slots +2 cores +40 life
+COMPONENTS = [(5, 'apple'), (7, 'spring'), (11, 'ram'), (21, 'fan'), (33, 'cd'), (41, 'core'), (44, 'propulsor'),
+              (49, 'motherboard')]
 LOG = os.path.join(ROOT, 'data', 'ladder', 'godson_farm.csv')
+_DATA = {}
+
+
+def components(lw, lid):
+    """Craft (owned recipe + ingredients in stock) and equip the COMPONENTS the leek has the level for."""
+    try:
+        if not _DATA:
+            import craft_check
+            _DATA.update(craft_check.data(lw))
+        items = {int(k): v for k, v in _DATA['items'].items()}
+        tid = {v['name']: t for t, v in items.items()}
+        recipe = {s['result']: (int(rid), [x for x in s['items'] if x]) for rid, s in _DATA['schemes'].items()}
+        scheme_item = {int(v['params']): t for t, v in items.items() if v['type'] == 9 and str(v.get('params') or '').isdigit()}
+        l = lw.leek(lid); level = l.get('level') or 1
+        for lv, comp in COMPONENTS:
+            l = lw.leek(lid); slots = l.get('components') or []
+            if lv > level or tid[comp] in [c['template'] for c in slots if c] or None not in slots:
+                continue
+            f = lw.get('/farmer/get-from-token'); f = f.get('farmer', f)
+            inst = next((x['id'] for x in f.get('components') or [] if x['template'] == tid[comp]), None)
+            if inst is None:
+                rid, ing = recipe.get(tid[comp], (None, []))
+                stock = {}
+                for k in ('resources', 'components'):
+                    for x in f.get(k) or []:
+                        stock[x['template']] = stock.get(x['template'], 0) + (x.get('quantity') or 1)
+                if rid is None or scheme_item.get(rid) not in [x['template'] for x in f.get('schemes') or []] \
+                        or any(stock.get(t, 0) < q for t, q in ing):
+                    continue
+                r = lw.post('/item/craft', scheme_id=rid); time.sleep(0.6)
+                f = lw.get('/farmer/get-from-token'); f = f.get('farmer', f)
+                inst = next((x['id'] for x in f.get('components') or [] if x['template'] == tid[comp]), None)
+                print('%s: crafted %s -> %s' % (l['name'], comp, 'ok' if inst else str(r)[:80]), flush=True)
+            if inst is not None:
+                r = lw.post('/leek/add-component', leek_id=lid, component_id=inst, index=slots.index(None))
+                print('%s: equip %s -> %s' % (l['name'], comp, str(r)[:80]), flush=True); time.sleep(0.5)
+    except Exception as ex:                       # never let a crafting hiccup stop the night's fights
+        print('components %s: %s' % (lid, ex), flush=True)
 
 
 def kit(lw, lid):
-    """Bring a KIT_LEEKS leek's weapons / chips to the ladder's state for its level (buys what is missing)."""
-    if lid not in KIT_LEEKS:
-        return
+    """Bring the leek's weapons / chips to the priority lists' state for its level and slots (buys what is missing)."""
     l = lw.leek(lid); level = l.get('level') or 1
-    for kind in ('weapon', 'chip'):
-        want = []
-        for lv, k, item, old in sorted(KIT):
-            if k == kind and lv <= level:
-                if old in want:
-                    want.remove(old)
-                want.append(item)
+    for kind, prio, cap in (('weapon', WEAPONS, l.get('max_weapons') or 2), ('chip', CHIPS, l.get('max_chips') or 6)):
+        want = [t for t, lv in prio if lv <= level][:cap]
         have = {x['template']: x['id'] for x in l[kind + 's']}
         for tpl, inst in have.items():
             if tpl not in want:
@@ -72,7 +105,7 @@ def farm(acct, lid, cap, check, out):
     xf.CAPITAL_PLAN[name] = PLANS.get(lid, PLAN)
     credits = cap
     lvl0 = l.get('level'); wins = n = 0
-    xf.spend_capital(lw, lid, name); kit(lw, lid)
+    components(lw, lid); xf.spend_capital(lw, lid, name); kit(lw, lid)
     for i in range(credits):
         opps = (lw.get('/garden/get-leek-opponents/%d' % lid) or {}).get('opponents') or []
         if not opps:
@@ -95,7 +128,7 @@ def farm(acct, lid, cap, check, out):
             xf.spend_capital(lw, lid, name); kit(lw, lid)
             l = lw.leek(lid)
             print('%s %s: %d fights, %d wins, level %s' % (acct, name, n, wins, l.get('level')), flush=True)
-    xf.spend_capital(lw, lid, name); kit(lw, lid)
+    components(lw, lid); xf.spend_capital(lw, lid, name); kit(lw, lid)
     l = lw.leek(lid)
     out[(acct, lid)] = (name, n, wins, lvl0, l.get('level'), l.get('xp'), l.get('talent'),
                  {s: l.get('total_' + s) for s in ('life', 'strength', 'tp', 'mp')})
