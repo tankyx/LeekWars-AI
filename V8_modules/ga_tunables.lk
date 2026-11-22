@@ -9,16 +9,16 @@
 // Defaults must exactly reproduce the historical literals.
 global GA_TUNE = [
     // Kill-probability damage multiplier: damageWeight *= 1 + coef * p^2
-    'killProbCoef': 2.8401893155231055,
+    'killProbCoef': 1.0741687667629625,
     // Predicted-death penalties (adversarial threat at final position)
-    'deathPenalty': 21988,
-    'dyingSoonPenalty': 4150,
+    'deathPenalty': 13272,
+    'dyingSoonPenalty': 6635,
     // Survival-urgency whole-score multiplier tiers (hp<30 / <40 / <45)
-    'survivalMultLow': 14.57941343968816,
-    'survivalMultMid': 42.64762456240387,
-    'survivalMultHigh': 14.64575777276495,
+    'survivalMultLow': 24.652576657545822,
+    'survivalMultMid': 47.79048192272701,
+    'survivalMultHigh': 6.258022397916302,
     // Time-pressure urgency cap
-    'urgencyCap': 8.062301534559854,
+    'urgencyCap': 9.37678687000955,
     // B5 strike-window per-chip hold penalty
-    'b5HoldPenalty': 1694
+    'b5HoldPenalty': 899
 ]
