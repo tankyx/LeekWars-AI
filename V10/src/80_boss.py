@@ -1684,7 +1684,7 @@ def _pk_free():
 
 PK_TELE_LIFE = 0.6     # body block by teleport needs this much life, or an ally within 5 of the cell
 PK_TELE_ALONE = False  # teleport onto the cell even with no ally near it
-PK_PIN = {'id': None, 'turn': None, 'cell': None}   # my body blocks the rez cell: no move for the rest of the turn
+PK_PIN: dict = {'id': None, 'turn': None, 'cell': None}   # my body blocks the rez cell: no move for the rest of the turn
 
 
 def pin_here(c):
@@ -2081,7 +2081,7 @@ PK_AREA_ANY = False    # team buffs (rage, doping, reflexes, boots...) on the ce
                        # leeks, not only on ally cells (rage +4 TP x 3 turns on each leek it covers)
 PK_VULN_FOCUS = False  # target choice on effective life: life / (1 + vulnerability) - exasperation adds +20% for a turn
                        # (patch notes; the pumpkin exasperates ~8 times a fight)
-PK_DZ = {'v': None}
+PK_DZ: dict = {'v': None}
 
 
 def _vuln(e):

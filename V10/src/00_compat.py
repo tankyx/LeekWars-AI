@@ -24,6 +24,13 @@ OPS_STOP = 560000       # refreshed each turn from System.maxOperations (see ref
 WARM_CLOCK = 0.90      # warm-turn budget while the CPU clock runs (CPU_STOP builds): the clock stops the search in
                        # time, so the ops budget only has to stay under System.maxOperations. Clock frozen or missing
                        # -> WARM_FRAC again
+CTX_LIMITS = {}
+# CTX_LIMITS: per kind of fight (Fight.context: TEST 0, CHALLENGE 1, GARDEN 2, TOURNAMENT 3, AI_TOURNAMENT 4, BATTLE_ROYALE 5;
+# -1 = any other / unknown), the (CPU clock ms, operations) a turn's search may use instead of CPU_STOP and the ops
+# fractions. {} = off. Stopgap of 2026-11-23: since 2026-11-21 a turn is cut far below the old 5 s (ladder: 2% of the
+# turns of 0.5-1 s, 9% at 1-2 s, 46% at 3-3.5 s; AI tournament warm-up: 3 of 5 turns at 1-2 s) and one cut ends the
+# AI for the fight. Needs a CPU_STOP build (the clock); the ops figure is the backstop when the clock is frozen.
+_CTX = [None, 0, 0]     # this turn: Fight.context, CPU limit, ops cap (0 = none)
 _T0 = [0]               # process CPU time (ns) at the start of this turn
 _CLK = [0, False]       # [last reading at a turn start (or at load), the clock moved since: it is alive this turn]
 try:
@@ -35,7 +42,18 @@ _LOADED_AT = [0]        # Fight.turn (0 = not yet) of the first turn() since thi
 
 
 def refresh_budget():
-    global OPS_STOP
+    global OPS_STOP, CPU_STOP
+    if CTX_LIMITS and CPU_STOP:
+        try:
+            c = getattr(Fight, 'context', None)
+            lim = CTX_LIMITS.get(c)
+            if lim is None:
+                lim = CTX_LIMITS.get(-1)
+            _CTX[0] = c
+            if lim is not None:
+                CPU_STOP = lim[0]; _CTX[1] = lim[0]; _CTX[2] = lim[1]
+        except Exception:
+            pass
     if CPU_STOP and _tm is not None:
         try:
             now = _tm.process_time_ns()
@@ -56,6 +74,8 @@ def refresh_budget():
         OPS_STOP = int(System.maxOperations * frac)
     except Exception:
         OPS_STOP = int(14000000 * frac)
+    if _CTX[2] and OPS_STOP > _CTX[2]:
+        OPS_STOP = _CTX[2]
 
 
 def ops():
@@ -69,13 +89,13 @@ def over(frac=1.0):
 
 def over_cpu(frac=1.0):
     """over() with the CPU clock as a second limit (CPU_STOP builds)."""
-    return System.operations > OPS_STOP * frac or (_CLK[1] and _tm.process_time_ns() - _T0[0] > CPU_STOP * 1000000 * frac)
+    return System.operations > OPS_STOP * frac or (_CLK[1] and _tm is not None and _tm.process_time_ns() - _T0[0] > CPU_STOP * 1000000 * frac)
 
 
 def used_frac():
     """Share of this turn's budget already spent: the larger of the ops share and the clock share."""
     f = System.operations / float(OPS_STOP)
-    if _CLK[1]:
+    if _CLK[1] and _tm is not None:
         g = (_tm.process_time_ns() - _T0[0]) / (CPU_STOP * 1000000.0)
         if g > f:
             f = g
@@ -84,7 +104,7 @@ def used_frac():
 
 def cpu_ms():
     """CPU milliseconds spent in this turn (-1: no clock)."""
-    return (_tm.process_time_ns() - _T0[0]) // 1000000 if _CLK[1] else -1
+    return (_tm.process_time_ns() - _T0[0]) // 1000000 if (_CLK[1] and _tm is not None) else -1
 
 
 if CPU_STOP and _tm is not None:

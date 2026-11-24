@@ -330,6 +330,9 @@ class Ctx:
         self.oth_dm = {}       # (enemy index, our abs, our rel) -> {item id: damage on us}
         self.best_atk: tuple = (-1.0, 0.0, '')   # best plan that deals damage: (value, dealt, desc)
         self.n_atk = 0                    # attacking plans evaluated
+        self.oex = {}                     # EXACT_OTHERS: (cell, our shields, life band) -> threat
+        self.ocx = {}                     # EXACT_OTHERS: other enemy index -> its own reply context
+        self.n_exact = 0
         self.ends: list = []   # (near, far, hidden) end cells, independent of the plan, deduplicated
         self.a_off = [it for it in A0['items'] if it.offensive and not it.special]
         self.a_vals = {it.id: quick_value(it, A0, B0) for it in self.a_off}
@@ -468,11 +471,11 @@ def _options_near(cx, our_cell, tp, mp, amp, off, maxr, area, opts, tried):
             g = geo(ec, our_cell)
             if g not in seen_geo:          # same distance / LoS / line: same attack
                 seen_geo[g] = 1
-                acts = pack(ec, our_cell, off, tp, cx.B0['weapon'], cx.b_vals, 'raw', tag=('enemy', amp))
+                acts = pack(ec, our_cell, off, tp, cx.B0['weapon'], cx.b_vals, 'raw', tag=('enemy', amp, cx.B0['id']))
         if not acts and area and ns < MAX_SPLASH_CELLS:
             # no direct shot: an area item aimed next to us still catches us
             ns += 1
-            sp = splash_pack(ec, our_cell, area, tp, cx.B0['weapon'], cx.b_vals, 'raw', 'esplash')
+            sp = splash_pack(ec, our_cell, area, tp, cx.B0['weapon'], cx.b_vals, 'raw', ('esplash', cx.B0['id']))
             if sp:
                 f, acts = sp[1], sp[2]
         if not acts:
@@ -513,11 +516,11 @@ def _options_full(cx, our_cell, tp, mp, amp, off, maxr, area, opts, tried):
                 acts = None
                 if g[1]:
                     cls[k] = 9
-                    acts = pack(ec, our_cell, off, tp, wpn, cx.b_vals, 'raw', tag=('enemy', amp))
+                    acts = pack(ec, our_cell, off, tp, wpn, cx.b_vals, 'raw', tag=('enemy', amp, cx.B0['id']))
                 else:
                     cls[k] = st + 1
                     if st == 0:
-                        acts = pack(ec, our_cell, off, tp, wpn, cx.b_vals, 'raw', tag=('enemy', amp))
+                        acts = pack(ec, our_cell, off, tp, wpn, cx.b_vals, 'raw', tag=('enemy', amp, cx.B0['id']))
                 if acts:
                     sig = (1.0,) + tuple(it.id for it in acts)
                     if sig not in tried:
@@ -531,7 +534,7 @@ def _options_full(cx, our_cell, tp, mp, amp, off, maxr, area, opts, tried):
             if over():
                 cx.cut = True
                 return
-            sp = splash_pack(ec, our_cell, area, tp, wpn, cx.b_vals, 'raw', 'esplash')
+            sp = splash_pack(ec, our_cell, area, tp, wpn, cx.b_vals, 'raw', ('esplash', cx.B0['id']))
             if sp:
                 sig = (sp[1],) + tuple(it.id for it in sp[2])
                 if sig not in tried:
@@ -617,7 +620,7 @@ def _options_tele(cx, our_cell, tp, mp, amp, off, maxr, opts, tried):
                         continue
                     if not geo(c.id, our_cell)[1]:
                         continue
-                    acts = pack(c.id, our_cell, off, tpl, wpn, cx.b_vals, 'raw', tag=('enemy', amp))
+                    acts = pack(c.id, our_cell, off, tpl, wpn, cx.b_vals, 'raw', tag=('enemy', amp, cx.B0['id']))
                     if acts:
                         # the same attack on foot keeps the chip's TP; TELE_W < 1: expected damage
                         sig = (TELE_W,) + tuple(it.id for it in acts)
@@ -834,7 +837,7 @@ def _leaf(cx, A1, B1, our_cell, turn):
     if b['life'] <= 0:
         cx.last_reply = A1['life'] - a['life']
         return 1.0
-    oth = others_threat(cx, A1, our_cell)
+    oth = others_exact(cx, A1, our_cell) if EXACT_OTHERS else others_threat(cx, A1, our_cell)
     if oth > 0:
         a['life'] -= min(a['life'], oth)
     cx.last_reply = A1['life'] - a['life']
@@ -996,7 +999,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     si_all = [it for it in items if it.is_si]
     offensive = [it for it in items if it.offensive and not it.special and it.current_cooldown() == 0 and not it.is_si]
     ready_self = [it for it in items if it.self_cast and not it.special and it.current_cooldown() == 0]
-    selfish = [it for it in ready_self if useful_now(it, A, B, cx)]
+    selfish = [it for it in ready_self if useful_now(it, A, B, cx) and (not CHIP_AIM or aim_ok(it, cell0))]
     buffs = [it for it in selfish if it.types & DMG_BUFFS]
     vals = {it.id: quick_value(it, A, B) for it in offensive}
     for it in offensive:            # hemorrhage: worth the heal it denies on their next turn
@@ -1027,7 +1030,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     # jump / teleport ready at our next turn (cooldown <= 1): (range, cost), shortest first (PREP_BURST follow-up)
     cx.tele_next = sorted((it.maxr, it.cost) for it in items if E_TELEPORT in it.types and it.current_cooldown() <= 1)
     if BURST_TIMING:
-        cx.burst = (bool(cand), dist(cell0, ecell) <= mp0 + B.get('mp_live', 0) + maxr + BURST_SLACK)
+        setattr(cx, 'burst', (bool(cand), dist(cell0, ecell) <= mp0 + B.get('mp_live', 0) + maxr + BURST_SLACK))
         selfish = [it for it in selfish if useful_now(it, A, B, cx)]
         buffs = [it for it in buffs if it in selfish]
     heals = [it for it in selfish if it.types & {E_HEAL, E_VITALITY}]
@@ -1351,6 +1354,8 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     # phase 1: simulate every plan (cheap); phase 2: leaf-evaluate them
     # round-robin across groups, each group kills first then by damage dealt,
     # so a tight budget still sees the best plan of every kind
+    if CHIP_AIM:
+        plans = [retarget(p, cell0) for p in plans]
     seen = {}; by_g = {}
     p1_stop = ops() + OPS_STOP * 0.2
     p1_f = used_frac() + 0.2 if CPU_STOP else 0.0     # CPU_STOP: phase 1 also ends after 20% of the clock budget

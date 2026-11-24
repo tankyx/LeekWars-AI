@@ -167,8 +167,12 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     for it in [i for i in items if i.self_cast and not i.special]:
         if A is not None and not useful_now(it, A, B, cx, leftover=True, cell=m.cell.id):
             continue
+        if SUMMONS and not it.fx_self:
+            continue                    # lands on summons only
         if it.cost <= m.tp and it.cooldown_now() == 0:
-            r = m.useChipOnCell(it.obj, m.cell.id) if not it.weapon else None
+            if CHIP_AIM and not it.weapon and not aim_ok(it, m.cell.id):
+                continue
+            r = m.useChipOnCell(it.obj, support_aim(it, m.cell.id)[0] if CHIP_AIM else m.cell.id) if not it.weapon else None
             if r is not None and r > 0:
                 trace.append('+%s:%s' % (it.name[:6], r))
     if SWORD_AIR and B is not None and air_useful(B, cx, m.cell.id):
@@ -249,6 +253,10 @@ def turn():
         m = me()
         mine = [x for x in Fight.getAliveAllies()]
         theirs = [x for x in Fight.getAliveEnemies()]
+        if CHIP_AIM:
+            ENEMY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in theirs if x.cell is not None and (x.life or 0) > 0]
+            ALLY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in mine if x.id != m.id and x.cell is not None]
+            _AIMC.clear()
         track_burn(m); track_burn(enemy)
         # standoff tracker: turns in a row where neither we nor the enemy lost HP
         lives = (m.life, enemy.life)
@@ -257,7 +265,7 @@ def turn():
         else:
             IDLE[0] = 0
         LAST_LIVES = lives
-        A = snapshot(m, mine)
+        A = snapshot(m, [x for x in mine if not x.summoned] if SUMMONS else mine)
         B = snapshot(enemy, theirs)
         w = m.weapon
         bulbs = [bulb_side(x) for x in theirs if x.summoned and (x.life or 0) > 0 and x.cell is not None]
@@ -282,12 +290,14 @@ def turn():
             Fight.turn, v, n, ops(), info[0], info[1], info[2], info[3] if len(info) > 3 else -1, desc))
         k_search = cpu_ms()
         cxl = LAST_CX
+        if cxl is not None and cxl.n_exact:
+            log('V10E T%d stop %d exact replies %d on %d enemies, %d cells' % (Fight.turn, OPS_STOP, cxl.n_exact, len(cxl.ocx), len(cxl.oex)))
         if REPLY_LOG and cxl is not None:
             try:
                 rr = run_plan(plan, A, B, A['cell'], m.tp, m.mp, w.id if w is not None else -1)
                 if rr is not None and rr[1]['life'] > 0:
                     a2, b2, ec2 = enemy_reply(cxl, rr[0], rr[1], rr[2])
-                    g = cxl.dbg
+                    g = getattr(cxl, 'dbg')
                     log('V10R T%d end %d them %d tp %d mp %d opts %d cells %d -> from %d f %.2f [%s] dmg %.0f amp %s ret %d over %s' % (
                         Fight.turn, rr[2], B['cell'], g[0], g[1], g[2], len(cxl.enemy_cells(g[1])), g[3], g[4], g[5],
                         rr[0]['life'] - a2['life'], g[6], g[7], over()))
@@ -307,8 +317,18 @@ def turn():
             tgt = focus_enemy()
             if tgt is not None and alive(tgt):
                 tr += ' | retarget %s' % tgt.name
+        sm_first = SUMMONS and not (info and info[0] > 0)       # no damage this turn: summons before the leftover casts
+        if sm_first:
+            tr += summon_try(tgt)
         tr += ' | left: ' + (spend_leftover(tgt, A['items'], A, B, LAST_CX, plan_uses(plan))
                              if tgt is not None else 'no enemy')
+        if SUMMONS and not sm_first:
+            tr += summon_try(tgt)
+        if AIR_SWING:
+            try:
+                tr += air_swing(plan_uses(plan))
+            except Exception as ex:
+                log('V10 air error ' + type(ex).__name__ + ': ' + str(ex)[:200])
         if not LAMA[0] and (m.tp or 0) >= 1:
             try:
                 m.lama(); LAMA[0] = True; tr += ' | lama'
@@ -316,7 +336,8 @@ def turn():
                 LAMA[0] = True          # not available here: never retry
         log('V10X T%d %s | cell %s tp %s mp %s' % (Fight.turn, tr, m.cell.id, m.tp, m.mp))
         if CPU_STOP:
-            log('V10K T%d cpu search %d ms, turn %d ms, ops %d' % (Fight.turn, k_search, cpu_ms(), ops()))
+            log('V10K T%d cpu search %d ms, turn %d ms, ops %d, ctx %s lim %d ms %d ops' % (
+                Fight.turn, k_search, cpu_ms(), ops(), _CTX[0], CPU_STOP, OPS_STOP))
     except Exception as ex:
         log('V10 error ' + type(ex).__name__ + ': ' + str(ex)[:300])
         fallback(enemy)

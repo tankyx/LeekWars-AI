@@ -57,7 +57,8 @@ class Item:
         tg = [(e[4] if e[4] is not None else 31) for e in self.effects]
         self.fx_leek = [x for x, g in zip(self.fx, tg) if x[4] or ((g & T_ENEMY) and (g & T_LEEK))]
         self.fx_bulb = [x for x, g in zip(self.fx, tg) if x[4] or ((g & T_ENEMY) and (g & T_SUMMON))]
-        self.fx_self = [x for x, g in zip(self.fx, tg) if x[4] or (g & T_CASTER)]
+        # SUMMONS: flags 22 (allies + caster + summons, e.g. whip / ferocity / acceleration) only land on summons
+        self.fx_self = [x for x, g in zip(self.fx, tg) if x[4] or ((g & T_CASTER) and (not SUMMONS or (g & T_LEEK)))]
         self.types = types = {e[0] for e in self.effects}
         self.unheal = any(e[0] == E_ADD_STATE and int(e[1] or 0) == ST_UNHEALABLE for e in self.effects)
         self.offensive = bool(types & OFFENSIVE) or self.unheal or (LIFE_DMG and E_LIFE_DMG in types)
