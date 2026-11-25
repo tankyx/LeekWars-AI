@@ -29,8 +29,14 @@ The ladder files on the server are untouched.
 | Round 1 official (1 v 1, 200 fights) | ait_n2 | 22nd of 86, score 0.68, 0 errors |
 | Round 2 warm-up 1 (8 v 8, 50 fights) | ait_n2 | 24th of 88, score 0.55 |
 | Round 2 warm-up 2 (93 fights) | ait_r2a | 26th of 95, score 0.59 (leaders 0.67, 10th 0.63), 0 errors |
+| Round 2 warm-up 3 (92 fights, 19:00 UTC 11-24) | ait_r2f | 9th of 95 by rating (1546; was 1193), score 0.68 = 4th best score (leader 0.76, 2nd 0.71, 3rd 0.70), 60 W / 6 D / 26 L, 0 errors and 0 warnings in 1,319 runs |
 
-Round 2 nights: 19:00 UTC 11-24 (warm-up 3), 05:00 UTC 11-25 (official). r2e / r2f have not played a real night yet.
+Our 12 saved fights of warm-up 3 against the 14 of warm-up 2 (`tools/ait/night_fights.py 8 2 3`): 9 W / 3 L (was 6 W / 2 D / 6 L), no cut,
+damage taken per fight 1,062 (was 1,889), our leek died in 41% (64%), kills 1.58 (0.86), damage dealt 2,503 (2,358);
+operations per turn median 1.79M, max 5.13M (1.25M / 2.61M). Vampirization was not cast once (2.3 wasted casts a fight
+before); air swings 6 a fight on the fighter, 13-17 on tank and summoner; the fighter's thorn covers an ally in 36% of casts.
+
+Official night of round 2: 05:00 UTC 11-25, on this same file.
 
 ## What worked (server rig, 16 fights each unless noted, against the then-live file)
 
@@ -54,7 +60,7 @@ Round 2 nights: 19:00 UTC 11-24 (warm-up 3), 05:00 UTC 11-25 (official). r2e / r
 | Ally healing with spare TP | 8 of 16; local 13-11 |
 | Blast awareness (allies / extra enemies in the area) | 8 of 16, although ally damage per bazooka shot fell 16 -> 7 and double hits rose 13% -> 26% |
 | Three exact enemies instead of two (x3) | 8 of 11 + 1 draw: not better than two (14 of 16) |
-| Blast awareness on top of the live r2f (xva / xvb) | 13 of 23 (10 of 16 in a clean two-sided chain + 3 of 7): a lean, not a proof; file `V10/ab/ait_xva.py`, not uploaded |
+| Blast awareness on top of the live r2f (xva / xvb / xvc) | 22 of 39 (10 of 16 + 3 of 7 on 11-24 afternoon, then 9 of 16 at 18:20 UTC; one-sided p 0.26): not proven; file `V10/ab/ait_xva.py`, not uploaded |
 
 Lesson: more candidates ranked by the same scores change nothing, and making the leek bolder loses even when its
 damage prediction becomes accurate. What paid was making facts exact (who can really hit a cell, what a chip really
@@ -79,6 +85,8 @@ does) while keeping the cautious stance.
   `build_from_src.py <out> NAME=value ...` builds `V10/src` with switches overridden.
 - `tools/ait/up.py <file> <tag>` + `chain_srv.sh <tag>`: scratch upload and 8 v 8 server rig, both sides;
   `tally.py`, `beh.py`, `chipuse.py` read the results. `team_ab.py`: local team fights (also `equiv` mode).
+- `tools/ait/fetch_night.py <round> <night>` then `night_fights.py <round> <night> ...`: ranking, and what our leek did in our saved fights of a night.
+- `tools/kit_audit.py --leek all`: the same audit on the four ladder leeks' real solo fights (report of 11-24: `data/ait/logs/ladder_audit.log`).
 - `data/ait/`: templates, rankings, our saved real fights of both rounds.
 
 ## Test method and its limits
