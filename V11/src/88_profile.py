@@ -36,7 +36,11 @@ PROFILES = {
            'REPLY_RET_W': 0.3, 'REPLY_CUT': True, 'END_LOCAL': True},
     'payou': {'COVID_SPREAD': True, 'SELF_ANTIDOTE': True, 'ANTI_LAST': True, 'SHK_CLEANSE': True, 'HOT_PREFIX': True,
               'SWORD_AIR': True, 'FIX_RECAST': True, 'SHK_TP_W': 2.0, 'HOT_W': 0.5},
-    'main': {},
+    # main (Kirby54, Zoulman, Cure, godsons): reply reach fixes ("x1", owner 2026-11-27 "prepare it and upload"):
+    # line of sight ignores the enemy itself, their walk may use the cell we left, every cell class of their walk.
+    # Local A/B (Kirby54 + Zoulman vs rotulet / grinhaire / topac / TheLeaker, 24 fights an arm, plan-line reply):
+    # mean error -246 -> -62, misses > 500 35.7% -> 21.9%, damage taken 6,300 -> 5,524, dealt 9,112 -> 8,894
+    'main': {'REPLY_LOS': True, 'REPLY_VACATE': True, 'REPLY_FULL': True},
 }
 CTX = {}                 # detect_context() result, read everywhere instead of re-deriving
 PROF = {'set': False, 'layers': (), 'n': 0}
@@ -205,11 +209,11 @@ def profile_layers(ctx):
         for t, n in MODE_NAMES.items():
             if fp == n:
                 return mode_layers(t)
-        return mode_layers(ctx['type']) + ([fp] if fp != 'main' else [])
+        return mode_layers(ctx['type']) + [fp]          # 'main' is a layer too (empty until 2026-11-27)
     if ctx['origin'] == 'ait':
         return ['ait', 'ait_' + ctx['shape']]
     p, _ = leek_profile()
-    return mode_layers(ctx['type']) + ([p] if p != 'main' else [])
+    return mode_layers(ctx['type']) + [p]
 
 
 def bind_dispatch():

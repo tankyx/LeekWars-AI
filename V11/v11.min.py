@@ -4737,7 +4737,7 @@ PROFILES = {
            'REPLY_RET_W': 0.3, 'REPLY_CUT': True, 'END_LOCAL': True},
     'payou': {'COVID_SPREAD': True, 'SELF_ANTIDOTE': True, 'ANTI_LAST': True, 'SHK_CLEANSE': True, 'HOT_PREFIX': True,
               'SWORD_AIR': True, 'FIX_RECAST': True, 'SHK_TP_W': 2.0, 'HOT_W': 0.5},
-    'main': {},
+    'main': {'REPLY_LOS': True, 'REPLY_VACATE': True, 'REPLY_FULL': True},
 }
 CTX = {}
 PROF = {'set': False, 'layers': (), 'n': 0}
@@ -4885,11 +4885,11 @@ def profile_layers(ctx):
         for t, n in MODE_NAMES.items():
             if fp == n:
                 return mode_layers(t)
-        return mode_layers(ctx['type']) + ([fp] if fp != 'main' else [])
+        return mode_layers(ctx['type']) + [fp]
     if ctx['origin'] == 'ait':
         return ['ait', 'ait_' + ctx['shape']]
     p, _ = leek_profile()
-    return mode_layers(ctx['type']) + ([p] if p != 'main' else [])
+    return mode_layers(ctx['type']) + [p]
 def bind_dispatch():
     pass
     global geo, enemy_reply, over, CHK_N, CHK_E, SUMMON_CHIPS
