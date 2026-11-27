@@ -90,6 +90,9 @@ class MCP:
             pass
 
 
+PACK_GAIN = {}      # account -> fights gained from the pack bought at the start of this run
+
+
 def credits(lw):
     g = lw.get('/garden/get'); g = g.get('garden', g)
     return int(g.get('fights') or 0)
@@ -312,6 +315,10 @@ def main():
     ap.add_argument('--focus', default='',
                     help='talent mode only on these leeks, "acct:Leek+Leek,acct2:..." (owner 2026-10-19: Cure talent on '
                          'DuskHope); also where an XP account spends what is left once every leek is 300; "" = all leeks')
+    ap.add_argument('--boss-blocks', default='fennel:10,pumpkin:20',   # owner 2026-11-27: "add boss blocks to the nightly"
+                    help='8-leek boss blocks (main + Cure) before the garden, in this order: "<boss>:<n>,..." or "off" '
+                         '(tools/boss_block.py; the leeks load their boss loadouts themselves)')
+    ap.add_argument('--boss-reserve', type=int, default=20, help='credits each account keeps for the garden after the boss blocks')
     ap.add_argument('--boss-slot', default='off',               # owner 2026-10-20 evening: back to normal ladder
                     help='8-leek boss fights (main + Cure, tools/boss_slot.py) before anything else: "<boss>:<n|all>" '
                          '(3 = Pumpkin, 2 = Fennel) or "off" (owner 2026-10-20: "Focus on bosses", every credit to the Pumpkin)')
@@ -346,6 +353,15 @@ def main():
     accts = [x for x in LEEKS if x in a.accounts.split(',')]
     out = {}
     if not a.dry_run:
+        # owner 2026-11-25: the market's pack of 50 fights bought with habs every day, for the accounts listed in
+        # data/ladder/fight_pack.json (the godsons buy theirs in godson_farm.py; main / Cure only if listed there)
+        try:
+            import buy_fights
+            for acct_ in accts:
+                PACK_GAIN[acct_] = buy_fights.buy(acct_, log=lambda m: print(m, flush=True))
+        except Exception as ex:
+            print('fight pack: %s' % ex, flush=True)
+    if not a.dry_run:
         # godson accounts (owner 2026-11-04: Brocanteur2 / 3, sponsored by Virus): their own credits, in the
         # background, independent of main / Cure - tools/godson_farm.py, log /tmp/godson_farm.log
         try:
@@ -363,17 +379,17 @@ def main():
                                             if 'equip' in l or 'FAILED' in l or 'crafted and equipped' in l)[:600], flush=True)
         except Exception as ex:
             print('pk_craft failed: %s' % ex, flush=True)
-    if not a.dry_run and a.boss_slot != 'off' and 'main' in accts and 'cure' in accts:
-        boss, n = a.boss_slot.split(':')
+    if a.boss_slot != 'off':
+        # 2026-11-27: the external kit switch (boss_slot.py) is retired - the AI loads its boss loadouts itself
+        print('--boss-slot %s ignored: retired, use --boss-blocks' % a.boss_slot, flush=True)
+    if not a.dry_run and a.boss_blocks != 'off' and 'main' in accts and 'cure' in accts:
+        # boss blocks before anything else on main / Cure (owner 2026-11-27): one boss at a time, in bulk, and
+        # nothing else fights these leeks until every boss fight is generated (a build change = a restat potion)
         try:
-            p = subprocess.run([sys.executable, '-u', os.path.join(HERE, 'boss_slot.py'), '--boss', boss, '--n', n],
-                               cwd=ROOT, timeout=6 * 3600)
-            if p.returncode == 2:
-                print('main is not on its ladder setup after the boss slot - main skipped today', flush=True)
-                accts = [x for x in accts if x != 'main']
+            subprocess.run([sys.executable, '-u', os.path.join(HERE, 'boss_block.py'), '--blocks', a.boss_blocks,
+                            '--reserve', str(a.boss_reserve)], cwd=ROOT, timeout=4 * 3600)
         except subprocess.TimeoutExpired:
-            print('boss slot timed out - main skipped today (check its loadouts)', flush=True)
-            accts = [x for x in accts if x != 'main']
+            print('boss blocks timed out - garden goes on (fights still generating may cost a potion)', flush=True)
     if not a.dry_run:
         xp = [x for x in a.xp_accounts.split(',') if x]
 
@@ -394,6 +410,13 @@ def main():
             if ':' in item and item.split(':')[0] in caps:
                 caps[item.split(':')[0]] = int(item.split(':')[1])
         farmer_after = {i.split(':')[0]: int(i.split(':')[1]) for i in (a.farmer_after or '').split(',') if ':' in i}
+        # the fights of today's bought pack are played as loot farmer fights (owner 2026-11-25: main and Cure buy the
+        # 50-fight pack every day; the talent selector only plays positive-expectation solo fights and already
+        # leaves credits unspent, and farmer fights give 4 loot rolls a credit without touching leek talent)
+        for x, gained in PACK_GAIN.items():
+            if gained > 0 and x in caps:
+                farmer_after[x] = farmer_after.get(x, 0) + gained
+                print('%s: +%d farmer fights from the bought pack (%d in all)' % (x, gained, farmer_after[x]), flush=True)
         try:
             ov = json.load(open(os.path.join(ROOT, 'data', 'ladder', 'garden_cap_override.json'))).get(today) or {}
             for x, v in ov.items():
