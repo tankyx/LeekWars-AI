@@ -10,7 +10,7 @@ PUMPKIN: dict = {'on': None}
 def pumpkin_on():
     if PUMPKIN['on'] is None:
         try:
-            PUMPKIN['on'] = any(ename(e) == 'evil_pumpkin' for e in Fight.getEnemies())
+            PUMPKIN['on'] = any(ename(e) == 'evil_pumpkin' for e in Fight.getEnemies() if _cls(e) not in ('Leek', 'Me'))
         except Exception:
             PUMPKIN['on'] = False
     return PUMPKIN['on']

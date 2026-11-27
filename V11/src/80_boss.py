@@ -33,10 +33,11 @@ def ename(e):
 
 
 def boss_on():
-    """A Fennel boss fight (graal / crystals among the enemies), decided once per fight."""
+    """A Fennel boss fight (graal / crystals among the enemies), decided once per fight. Leeks never count: a
+    player's leek named "graal" turned GTGabi's ladder duel 54993015 (2026-11-27) into the boss puzzle."""
     if BOSS['on'] is None:
         try:
-            names = {ename(e) for e in Fight.getEnemies()}
+            names = {ename(e) for e in Fight.getEnemies() if _cls(e) not in ('Leek', 'Me')}
             BOSS['on'] = 'graal' in names or any(n in AXIS for n in names)
         except Exception:
             BOSS['on'] = False

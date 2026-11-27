@@ -12,10 +12,10 @@ for acc, ids in LEEKS.items():
     rd = lambda: (lambda b: b.get('code') or (b.get('ai') or {}).get('code'))(lw.s.post('https://leekwars.com/api/ai/read', data={'path': PATH}).json())
     if rd() != NEW:
         r = lw.s.post('https://leekwars.com/api/ai/write', data={'path': PATH, 'code': NEW}).json()
-        res = (r.get('result') or {}).get(PATH)
-        if not res or rd() != NEW:
+        res = (r.get('result') or {}).get(PATH) or {}      # an overwrite may answer {'modified': ts} only
+        if rd() != NEW:
             print(acc, 'WRITE FAILED', str(r)[:300], '- leeks left as they are'); continue
-        print(acc, PATH, 'written: lines %s, problems %s' % (res.get('total_lines'), res.get('problems') or 'none'))
+        print(acc, PATH, 'written, read-back ok: lines %s, problems %s' % (res.get('total_lines', '?'), res.get('problems') or 'none'))
     for lid in ids:
         r = lw.post('/leek/set-ai', leek_id=lid, ai_path=PATH)
         g = lw.get('/leek/get/%d' % lid); L = g.get('leek', g)
