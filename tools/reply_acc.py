@@ -18,7 +18,10 @@ for p in sorted(glob.glob(d_ + '/*.json')):
     if not A:
         continue
     pred = {}
-    for m in re.finditer(r'V10R T(\d+) .*? dmg (-?[\d.]+)', json.dumps(r.get('logs'))):
+    # the reply the search scored the chosen plan with ('reply=' on the V10 plan line); the V10R diagnostic runs after
+    # the search, on what is left of the budget, so its options can be cut (REPLY_LOG builds only)
+    pat = r'V10R T(\d+) .*? dmg (-?[\d.]+)' if os.environ.get('REPLY_SRC') == 'diag' else r'V10 T(\d+) V=[^"\\]*? reply=(-?[\d.]+)'
+    for m in re.finditer(pat, json.dumps(r.get('logs'))):
         pred[int(m.group(1))] = float(m.group(2))
     # damage taken by entity 0 between our turn T and our turn T+1
     taken = collections.Counter(); our_t = 0; dealt = 0; died_at = None; cur = None
