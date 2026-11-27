@@ -4931,6 +4931,59 @@ def apply_profile():
         except Exception:
             pass
         log('V11P profile error %s: %s' % (type(ex).__name__, str(ex)[:160]))
+LOADOUT_SW = True
+LOADOUT_STATS = True
+FORCE_LOADOUT = None
+LOADOUTS = {
+    20443: {'fennel': 'AL Boss', 'pumpkin': 'AL Pumpkin'},
+    129288: {'fennel': 'ED Boss', 'pumpkin': 'ED Pumpkin'},
+    129295: {'fennel': 'KG Boss', 'pumpkin': 'KG Pumpkin'},
+    129296: {'fennel': 'MH Boss', 'pumpkin': 'MH Pumpkin'},
+    19703: {'pumpkin': 'LR Pumpkin'}, 21175: {'pumpkin': 'DF Pumpkin'},
+    129801: {'pumpkin': 'DH Pumpkin'}, 130236: {'pumpkin': 'PS Pumpkin'},
+}
+LOADOUT_LEEK_NAMES = {'Kirby54': 20443, 'GTGabi': 129288, 'Zoulman': 129295, 'Payou': 129296,
+                      'LeekRain': 19703, 'DawnFall': 21175, 'DuskHope': 129801, 'ProdigalSon': 130236}
+LOAD = {'kind': None, 'name': None, 'ret': None, 'err': None}
+def pre_boss_kind():
+    pass
+    try:
+        t = _get(Fight, 'type', None)
+        if t is not None and t != T_BOSS:
+            return None
+        names = {ename(e) for e in Fight.getEnemies() if _cls(e) not in ('Leek', 'Me')}
+        if 'evil_pumpkin' in names:
+            return 'pumpkin'
+        if 'graal' in names or any(n in AXIS for n in names) or any(n.startswith('fennel_') for n in names):
+            return 'fennel'
+    except Exception:
+        pass
+    return None
+def beforeFight():
+    pass
+    if not LOADOUT_SW:
+        return
+    try:
+        m = Fight.me
+        kind = pre_boss_kind()
+        lid = _get(m, 'leekID', None)
+        table = LOADOUTS.get(lid) or LOADOUTS.get(LOADOUT_LEEK_NAMES.get(_get(m, 'name', '') or '', 0)) or {}
+        name = FORCE_LOADOUT or (table.get(kind) if kind else None)
+        LOAD.update(kind=kind, name=name)
+        if name:
+            LOAD['ret'] = m.setLoadout(name, LOADOUT_STATS)
+    except Exception as ex:
+        LOAD['err'] = type(ex).__name__ + ': ' + str(ex)[:160] + err_where(ex)
+def loadout_log():
+    pass
+    try:
+        m = me()
+        chips = sorted(c.name for c in (m.chips or []) if c is not None)
+        log('V11L T1 boss=%s loadout=%s -> %s%s | %d chips %s | tp %s mp %s life %s' % (
+            LOAD['kind'], LOAD['name'], LOAD['ret'], (' ERROR ' + LOAD['err']) if LOAD['err'] else '',
+            len(chips), ' '.join(chips[:30]), m.tp, m.mp, m.life))
+    except Exception as ex:
+        log('V11L log error ' + type(ex).__name__ + ': ' + str(ex)[:120])
 def invincible(e):
     try:
         return any(f.type == E_ADD_STATE and int(f.value or 0) == ST_INVINCIBLE for f in (e.effects or []))
@@ -5892,6 +5945,10 @@ LAMA = [False]
 def turn():
     global LAST_LIVES
     apply_profile()
+    if LOADOUT_SW and not LOAD.get('logged'):
+        LOAD['logged'] = True
+        if LOAD['name'] or LOAD['err'] or LOAD['kind']:
+            loadout_log()
     boss = boss_on()
     if not boss and pumpkin_on():
         try:

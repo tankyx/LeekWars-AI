@@ -756,6 +756,10 @@ LAMA = [False]             # lama() once per fight, with leftover TP only (cosme
 def turn():
     global LAST_LIVES
     apply_profile()
+    if LOADOUT_SW and not LOAD.get('logged'):
+        LOAD['logged'] = True
+        if LOAD['name'] or LOAD['err'] or LOAD['kind']:
+            loadout_log()          # only fights where beforeFight() had something to do: no log noise on the ladder
     boss = boss_on()
     if not boss and pumpkin_on():
         try:
