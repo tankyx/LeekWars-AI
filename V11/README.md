@@ -51,7 +51,8 @@ python3 tools/v11_build.py --split      # re-derive and OVERWRITE V11/src (only 
 ```
 
 `--check` holds as of the day V11/src was split (2026-11-27). Once V11/src is edited, the source tree is the truth and
-`--check` is expected to fail; the patch scripts are history.
+`--check` is expected to fail; the patch scripts are history. First src edit: 2026-11-27 14:10 UTC (Payou
+self + air-swing crash fix, d1c51f48) - `--check` fails from that commit on, by design.
 
 Merge recipe (`tools/v11_build.py` docstring has the details; every patch script runs unmodified on temp copies,
 nothing under `data/` is written):
