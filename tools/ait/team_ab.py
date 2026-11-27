@@ -46,4 +46,4 @@ if mode == 'ab':
     import os
     os.makedirs(S_OUT := (os.environ.get('AIT_DIR') or (os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'ait') + '/')) + 'tab_last', exist_ok=True)
     for i, r in enumerate(res):
-        if 'error' not in r: json.dump({'i': i, 'seed': seeds[i], 'logs': r.get('logs'), 'winner': r.get('winner'), 'leeks': r['leeks']}, open(S_OUT + '/%d.json' % i, 'w'))
+        if 'error' not in r: json.dump({'i': i, 'seed': seeds[i], 'a_team': 0 if i % 2 == 0 else 1, 'logs': r.get('logs'), 'winner': r.get('winner'), 'leeks': r['leeks'], 'actions': r.get('actions')}, open(S_OUT + '/%d.json' % i, 'w'))

@@ -1,4 +1,6 @@
-"""srv_test16.py <server ai path> <n> mirror <opponent ai path> [scenario type]: free test fights on prod, 8 v 8, two test leeks of each round-2 build (template of 09:30 UTC 11-24) per side."""
+"""srv_test16.py <server ai path> <n> mirror <opponent ai path> [scenario type]: free test fights on prod, 8 v 8, two test leeks of each round-2 build (template of 09:30 UTC 11-24) per side.
+AIT_TEMPLATE=<file in data/ait> picks another template, AIT_COPIES=x one leek of each build a side (round 4: 4 v 4).
+AIT_TURRET1 / AIT_TURRET2 = AI path of team 1 / team 2's turret (scenario type 2 has turrets; unset = default turret AI)."""
 import os
 import sys, json, time, re, collections
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -9,6 +11,8 @@ T = json.load(open(S + os.environ.get('AIT_TEMPLATE', 'get_8_audit.json'))); T =
 items = json.load(open(S + 'data_all.json'))['data']['items']
 def nm(i): return (items.get(str(i)) or {}).get('name', '?%s' % i).replace('chip_', '').replace('weapon_', '')
 made = []
+import signal
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))     # kill / timeout: the finally block still deletes the test leeks
 def mk(name, L):
     lid = lw.post('/test-leek/new', name=name).get('id')
     if not lid: return None
@@ -20,14 +24,14 @@ def mk(name, L):
     if isinstance(r, dict) and r.get('error'): print('update', name, str(r)[:200])
     return lid
 try:
-    ours = [mk('a%d%s' % (k, c), L) for c in 'xy' for k, L in enumerate(T['template']['leeks'])]
+    ours = [mk('a%d%s' % (k, c), L) for c in os.environ.get('AIT_COPIES', 'xy') for k, L in enumerate(T['template']['leeks'])]
     print('our test leeks', ours)
-    theirs = [mk('b%d%s' % (k, c), L) for c in 'xy' for k, L in enumerate(T['template']['leeks'])] if MODE == 'mirror' else None
+    theirs = [mk('b%d%s' % (k, c), L) for c in os.environ.get('AIT_COPIES', 'xy') for k, L in enumerate(T['template']['leeks'])] if MODE == 'mirror' else None
     print('their test leeks', theirs)
     for k in range(n):
         sid = lw.post('/test-scenario/new', name='r2%d' % (int(time.time()) % 100000)).get('id')
         try:
-            print('update', str(lw.post('/test-scenario/update', id=sid, data=json.dumps({'type': STYPE, 'map': None, 'ai': P})))[:100])
+            print('update', str(lw.post('/test-scenario/update', id=sid, data=json.dumps(dict({'type': STYPE, 'map': None, 'ai': P}, **({k: v for k, v in (('turret_ai_team1', os.environ.get('AIT_TURRET1')), ('turret_ai_team2', os.environ.get('AIT_TURRET2'))) if v})))))[:100])
             for lid in ours:
                 r = lw.post('/test-scenario/add-leek', scenario_id=sid, leek=lid, team=0, ai=P)
                 if isinstance(r, dict) and r.get('error'): print('add', str(r)[:150])

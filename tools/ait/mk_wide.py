@@ -6,7 +6,8 @@ we can attack this turn (MULTI_TARGET), (3) more enemy summons as targets. Switc
 With WARM_FRAC=0.5 WIDE_ENDS=False MULTI_TARGET=0 MAX_BULB_TARGETS=3 the file must play exactly like ait_r2a."""
 import os
 import sys, ast
-src = open('V10/ab/ait_r2a.py').read()
+import os
+src = open(os.environ.get('WIDE_BASE', 'V10/ab/ait_r2a.py')).read()
 sw = dict(WARM_FRAC='0.85', WIDE_ENDS='True', WIDE_PLANS='3', MULTI_TARGET='2', MT_MIN_GAIN='0.02', MT_COST='600000', MAX_BULB_TARGETS='6')
 for a in sys.argv[2:]:
     k, v = a.split('='); assert k in sw, k; sw[k] = v
@@ -31,7 +32,7 @@ rep("        self.n_atk = 0                    # attacking plans evaluated\n",
     "        self.n_wide = 0                   # end cells scored by the wide pass\n")
 # --- the leaf loop, refactored: one scoring function for the normal and the wide pass
 a0 = "    for _, _, gi, plan, r in order:\n        if (over() and (not CPU_STOP or evaluated >= 2)) or (REPLY_CUT and cx.cut):\n"
-a1 = "    return best, evaluated\n\n\n# ---- 80_boss"
+a1 = "    return best, evaluated\n\n\n"
 i0 = src.index(a0); i1 = src.index(a1)
 assert src.count(a0) == 1 and src.count(a1) == 1
 new = '''    acc = [best, evaluated]
