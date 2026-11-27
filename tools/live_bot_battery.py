@@ -67,9 +67,9 @@ def main():
     dumped = []
     for fid in fids:
         f = None
-        for _ in range(12):
+        for _ in range(40):            # long fights (Payou: 8+ turns) take over a minute to generate
             f = lw.get('/fight/get/%d' % fid)
-            if isinstance(f, dict) and f.get('data', {}).get('actions') and f.get('winner') is not None:
+            if isinstance(f, dict) and (f.get('data') or {}).get('actions') and f.get('winner') is not None:
                 break
             time.sleep(3)
         dumped.append(f)

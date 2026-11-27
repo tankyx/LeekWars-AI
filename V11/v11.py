@@ -3014,6 +3014,14 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                 if it.cost <= tp:
                     st.append(('use', it, cell0)); tp -= it.cost
             add(st, 'self')
+            if air is not None:
+                # SWORD_AIR (Payou): the self plan + air swings with the TP left. Back where dep9_payou had it: the
+                # 2026-11-26 port left it inside the SELF_ORDER theme loop below, where `st` holds bare items (crash
+                # "'Item' object is not subscriptable" in the plan dedup, turn lost to fallback) and the self + air
+                # plans were never built with SELF_ORDER off
+                a_n = min(2, air[0].max_uses, (tp - air[2]) // max(1, air[0].cost))
+                if a_n > 0:
+                    add(st + [('use', air[0], air[1])] * a_n, 'self')
     if SELF_ORDER and selfish:
         sh = [it for it in shields if it not in res_amp]
         hl = sorted([it for it in heals if it not in vit1], key=lambda i: -sum(avg(e) for e in i.effects if e[0] == E_HEAL))
@@ -3024,10 +3032,6 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
             st = fill_self(theme, tp0)
             if st:
                 add([('use', it, cell0) for it in st], 'self')
-            if air is not None:
-                a_n = min(2, air[0].max_uses, (tp - air[2]) // max(1, air[0].cost))
-                if a_n > 0:
-                    add(st + [('use', air[0], air[1])] * a_n, 'self')
     add([], 'none')
     if t == 1 and not (SELF_ORDER and wis_amp):
         vit = [it for it in ready_self if E_VITALITY in it.types]
@@ -6306,6 +6310,17 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     return ' '.join(trace)
 
 
+def err_where(ex):
+    """' @ function:line' of the innermost frame of an exception (no import: the traceback object itself)."""
+    try:
+        tb = ex.__traceback__
+        while tb.tb_next is not None:
+            tb = tb.tb_next
+        return ' @ %s:%d' % (tb.tb_frame.f_code.co_name, tb.tb_lineno)
+    except Exception:
+        return ''
+
+
 def fallback(enemy):
     m = me()
     try:
@@ -7254,5 +7269,5 @@ def turn():
         if CPU_STOP:
             log('V10K T%d cpu search %d ms, turn %d ms, ops %d' % (Fight.turn, k_search, cpu_ms(), ops()))
     except Exception as ex:
-        log('V10 error ' + type(ex).__name__ + ': ' + str(ex)[:300])
+        log('V10 error ' + type(ex).__name__ + ': ' + str(ex)[:300] + err_where(ex))
         fallback(enemy)

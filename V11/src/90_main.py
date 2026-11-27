@@ -317,6 +317,17 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     return ' '.join(trace)
 
 
+def err_where(ex):
+    """' @ function:line' of the innermost frame of an exception (no import: the traceback object itself)."""
+    try:
+        tb = ex.__traceback__
+        while tb.tb_next is not None:
+            tb = tb.tb_next
+        return ' @ %s:%d' % (tb.tb_frame.f_code.co_name, tb.tb_lineno)
+    except Exception:
+        return ''
+
+
 def fallback(enemy):
     m = me()
     try:

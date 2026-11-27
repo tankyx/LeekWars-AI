@@ -928,5 +928,5 @@ def turn():
         if CPU_STOP:
             log('V10K T%d cpu search %d ms, turn %d ms, ops %d' % (Fight.turn, k_search, cpu_ms(), ops()))
     except Exception as ex:
-        log('V10 error ' + type(ex).__name__ + ': ' + str(ex)[:300])
+        log('V10 error ' + type(ex).__name__ + ': ' + str(ex)[:300] + err_where(ex))
         fallback(enemy)
