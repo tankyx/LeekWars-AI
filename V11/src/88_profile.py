@@ -36,8 +36,10 @@ PROFILES = {
     # is blind to life there. = V10/ab/ait_r6kx.py: r6k (mk_r6: standoff breakers PASSIVE / PASS_PULL / FIRE_PULL,
     # the enemy reply may open with its protein, the reply weighs like our damage) + SHIELD_HOLD + BUFF_SYNC.
     # Interleaved A/B 2026-11-29 (turtle + 9 clones of real opponents, 240 fights an arm): r6kx 0.650, r6k 0.604
+    # + HEAL_W 1.0 (heals credited like damage): 0.675 vs 0.646 off, ahead in all 3 rounds; heals 19 -> 37 a fight
     'ait_small': {'PASSIVE': True, 'PASSIVE_N': 3, 'PASS_PULL': 0.03, 'INERT_N': 3, 'FIRE_PULL': 0.03, 'FIRE_IDLE': 8,
-                  'REPLY_BUFF': True, 'EXCH_W': 1.0, 'SHIELD_HOLD': True, 'SHIELD_HOLD_W': 0.1, 'BUFF_SYNC': True},
+                  'REPLY_BUFF': True, 'EXCH_W': 1.0, 'SHIELD_HOLD': True, 'SHIELD_HOLD_W': 0.1, 'BUFF_SYNC': True,
+                  'HEAL_W': 1.0},
     # -- leek layer (ladder): GTGabi = V10/ab/lad_gt_so.py (reply bundle), Payou = V10/ab/lad_payou_so.py (covid)
     'gt': {'LIFE_DMG': True, 'SUMMON_W': True, 'BUFF_SYNC': True, 'REPLY_FULL': True, 'REPLY_LOS': True,
            'REPLY_RET_W': 0.3, 'REPLY_CUT': True, 'END_LOCAL': True},
