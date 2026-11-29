@@ -1,4 +1,4 @@
-# AI tournament findings, 2026-11-23 / 24 (week 1, rounds 1 and 2)
+# AI tournament findings, 2026-11-23 / 25 (week 1, rounds 1 to 3)
 
 Written 2026-11-24 16:15 UTC, completed 16:35 UTC (final test results, source port). Numbers come from our saved real fights and from test rigs; where a figure rests on
 few fights it says so. Everything here concerns the tournament file `10.0/V10/v10_ait.py`, not the ladder files.
@@ -30,13 +30,19 @@ The ladder files on the server are untouched.
 | Round 2 warm-up 1 (8 v 8, 50 fights) | ait_n2 | 24th of 88, score 0.55 |
 | Round 2 warm-up 2 (93 fights) | ait_r2a | 26th of 95, score 0.59 (leaders 0.67, 10th 0.63), 0 errors |
 | Round 2 warm-up 3 (92 fights, 19:00 UTC 11-24) | ait_r2f | 9th of 95 by rating (1546; was 1193), score 0.68 = 4th best score (leader 0.76, 2nd 0.71, 3rd 0.70), 60 W / 6 D / 26 L, 0 errors and 0 warnings in 1,319 runs |
+| **Round 2 official** (362 fights, 05:00 UTC 11-25) | ait_r2f | **30th of 98** by rating (1243), score 0.555 = 25th best score (leader 0.69, 10th 0.61, 20th 0.57), 190 W / 22 D / 150 L, 0 errors and 0 warnings in 6,194 runs |
 
 Our 12 saved fights of warm-up 3 against the 14 of warm-up 2 (`tools/ait/night_fights.py 8 2 3`): 9 W / 3 L (was 6 W / 2 D / 6 L), no cut,
 damage taken per fight 1,062 (was 1,889), our leek died in 41% (64%), kills 1.58 (0.86), damage dealt 2,503 (2,358);
 operations per turn median 1.79M, max 5.13M (1.25M / 2.61M). Vampirization was not cast once (2.3 wasted casts a fight
 before); air swings 6 a fight on the fighter, 13-17 on tank and summoner; the fighter's thorn covers an ally in 36% of casts.
 
-Official night of round 2: 05:00 UTC 11-25, on this same file.
+Official night of round 2 (05:00 UTC 11-25, same file): the warm-up 3 jump did NOT hold. Over our 25 saved fights
+(14 W / 1 D / 10 L, no cut): damage taken per fight 1,869 and our leek died in 64% - the figures of warm-up 2 on the old
+build - with kills 1.28 and damage dealt 2,501. Warm-up 3 was 92 fights with 7 random teammates each (score +-0.05) and
+only 12 saved fights; the official night's 362 fights are the reliable measure. So on real nights r2f (30th of 98,
+0.555) is not measurably better than r2a (26th of 95, 0.59): the server-rig wins of the r2e / r2f features (13-14 of
+16 against our own previous build) did not show up against the real field.
 
 ## What worked (server rig, 16 fights each unless noted, against the then-live file)
 
@@ -92,7 +98,8 @@ does) while keeping the cautious stance.
 ## Test method and its limits
 
 - The server rig has a side bias (team 2 won 17 of 24 mirror fights): always run both sides.
-- Both rigs are our AI against itself. Mechanical gains have carried over to real nights; changes of attitude may not.
+- Both rigs are our AI against itself. The summoner fix carried over to real nights (0 -> 2.5 summons); the r2e / r2f
+  gains (13-14 of 16 in the rig) did not move the official rank. A rig win against our own build is not evidence of a gain on the field.
 - Local team fights reach 4+ GB per process: two at a time, started detached. Local operation counts are not the server's.
 - Local runs under-rate the operation-heavy variants: locally both sides get 90% of the budget and a 3 s CPU-clock
   stop that the server does not have. Exact replies was 13-11 locally and 14 of 16 on the server; exact + chip + blast
@@ -101,9 +108,261 @@ does) while keeping the cautious stance.
   splits a chain's fights by start time.
 - A killed rig leaves 16 test leeks (`a0x`..`b3y`) on the account: delete them.
 
+## Round 3: free-for-all of 10 (2026-11-25)
+
+One build for everyone: level 283, life 1870, STR 294, WIS 170, RES 120, TP 18, MP 5, 7 cores (7M operations a turn);
+enhanced lightninger, b_laser, rifle, sword; therapy, elevation, teleportation, steroid, fortress, knowledge, meteorite,
+lightning, remission, inversion, armor, solidification. Nights: warm-ups 09:00 / 14:00 / 19:00 UTC 11-25, official
+05:00 UTC 11-26. Engine rules (public generator): one team per leek, random start cells, +2 power to every living entity
+each turn, +10 power and half of the victim's to a killer.
+
+**The score is the mean place**, (10 - place) / 9 per fight: tagadanar 36 wins of 50 = 0.93, Matux 6 wins = 0.78. Two
+leeks alive at turn 64 = a "draw" (place 1.5). Surviving longer counts, not only winning.
+
+**Warm-up 1 (live file = ait_r2f, 101 entries, 50 fights): 52nd, 2 W / 1 D / 47 L, score 0.514**, 1 error in 580 runs
+(not in a saved fight). With 10 official test fights on the same file: 23 real fights, mean place 4.98; the other
+active entries average 4.88, the 20% of leeks that never deal damage 7.87. We die by turn 4 in 6 of the 23.
+
+What the real fights showed (`tools/ait/br_night.py files data/ait/r3n1 data/ait/r3test`):
+
+| Finding | Us | Leeks placed 1 / 1-3 |
+|---|---|---|
+| b_laser casts per 10 turns alive | 4.0 | 0.7 |
+| What a b_laser shot does (all casts) | deals 251 and **heals its target 155** | |
+| Enhanced lightninger casts per 10 turns | 4.4 (3.2 on the night) | 4.6-5.3; each gives its caster a flat 107 |
+| Life gained from elevation | 225 (knowledge on: 4%) | 379 (knowledge on: 78%, up to 431) |
+| First turn | elevation, then an attack | solidification > armor > fortress, knowledge > elevation > fortress |
+| Leaves scored on turn 1 (server logs) | 6-15 | |
+| Kills per fight / damage taken per turn | 1.0 / 266 | 4.1 / 185 |
+
+- **b_laser:** its heal effect lands on whatever the beam hits. Our simulator gave every heal effect to the caster, so
+  the b_laser looked like the best item of the kit while the lightninger's flat self-heal (effect 57) was not simulated.
+- **Turn 1:** with 8 other leeks, snapshots take 0.15M operations, plan generation and simulation 1.3M and the first
+  leaves 0.5M of cache building; the cold-turn stop at 30% of the budget (2.1M) leaves 6-15 scored leaves, so turn 1
+  plays the first attack in the list even with its own death predicted (V 0.03 in fight 54924545).
+- **Elevation:** the planner put it in front of every turn-1 plan and listed self chips in kit / cost order, so it was
+  cast before knowledge (+250 wisdom doubles it) and fortress / armor before solidification.
+
+**Candidate `V10/ab/ait_r3x.py`** (`tools/ait/build_r3.sh`, patch builders on ait_r2f):
+`mk_r3.py` (a heal that lands on the target heals the target; flat heal on the caster; such items out of the leftover
+attacks) -> `COLD_FRAC` 0.30 -> 0.60 -> `mk_ffa.py` (while n > 1 enemy leeks live and we have no ally: leaf value =
+1/n x the duel value + (1 - 1/n) x our own state against the focus put back at full life; the terms that push to fight
+divided by n; a kill = 0.15 + 1/n + our own state on the end cell after the others' replies, instead of a flat 1.1)
+-> `mk_tgt.py` (focus = weakest enemy in reach) -> `mk_self.py` (wisdom buff before vitality / heals, resistance buff
+before shields, themed self plans, no forced elevation on turn 1 when a wisdom buff is ready). In a duel the file plays
+exactly like ait_r2f without the kit fixes (identical action logs on 2 of 2 local fights for the free-for-all part).
+
+Server free-for-all rig (`tools/ait/srv_br.py`, real engine, 10 test leeks, files mixed in one fight; mean place, lower
+is better; final figures, logs in `data/ait/logs/br_s*.log`, fights in `data/ait/br_srv/`):
+
+| Test | Fights | Mean place |
+|---|---|---|
+| live ait_r2f vs kit fixes (5 : 5) | 10 (+ 11 local) | 6.38 vs **4.62** (local 5.99 vs 5.01) |
+| kit fixes: turn-1 budget 30% vs 60% (5 : 5) | 30 | 5.53 vs 5.47; 0 cuts in 300 first turns at 4.2M operations |
+| on kit fixes + 60%: base / target choice / free-for-all scoring / both (3 : 2 : 3 : 2) | 24 (+ 18 local) | 6.22 / 6.52 / **4.71** / 4.58 (local 5.99 / 5.58 / 4.97 / 5.47) |
+| on kit fixes + 60%: self-chip order off vs on (5 : 5) | 30 | 5.99 vs **5.01** |
+| live ait_r2f : everything but self order : candidate (3 : 3 : 4) | 40 | 7.90 : 5.74 : **3.52** (top 3: 5% / 21% / 56%; wins 1% / 5% / 19%) |
+| 2 idle leeks : live ait_r2f : candidate : candidate without target choice (2 : 3 : 3 : 2) | 30 | 8.68 : 6.91 : **3.34** : 3.43 (wins 0 / 2% / 22% / 13%; kills 0 / 0.40 / 1.87 / 1.10) |
+
+Target choice alone shows no gain in mean place in any rig (3.34 vs 3.43 with two idle leeks in the fight), but more
+kills and wins there (1.87 vs 1.10 kills, 22% vs 13% wins over 90 / 60 leek-fights): it stays in the candidate.
+All of this is our AI against itself. The kit fixes are facts measured on real fights (the class of change that
+carried over in round 2: the summoner fix); the free-for-all scoring is an attitude change and only real fights can
+confirm it: after an upload, the official test fights (`tools/ait/br_test.py 9 <n>`, 50 a day, 40 left on 11-25) and the
+next warm-up measure it against the field (baseline: mean place 4.98 over 23 fights, 0.514 over the 50 of warm-up 1).
+
+**Uploaded 11:27 UTC 11-25** (owner's word) on `10.0/V10/v10_ait.py`: 221,535 characters minified, identical to the file
+the rig tested; rollback copy `data/ait/v10_ait_before_r3.min.py`. Field check, 20 official test fights against real
+entries (`data/ait/r3test_x/`): **mean place 2.25** (score 0.861), 6 wins, places 1 to 4 only, 0 errors, 0 cut turns, 0
+fallbacks, turn operations max 6.0M (first turn max 4.2M). The old file in the same kind of test: 4.70 over 10 fights.
+Per turn alive we deal 318 and take 267 (others 292 / 304), 2.2 kills a fight (others 0.76), death turn 19.6 (8.9).
+
+### Kills, power and reach in a free-for-all (20 official tests of the candidate, 2026-11-25)
+
+Engine rule (`State.java`): every living entity gains 2 power a turn, and a killer takes +10 power and half of the
+victim's power, for the rest of the fight (power multiplies every damage dealt). In our 20 test fights:
+
+- we entered 11 final duels: with more power than the other leek at its start 8 times (6 won; the 2 lost: one
+  entered at 984 life against 2280, one lost over 26 turns to a kiting leek), with less power 3 times (0 won:
+  26 v 111, 46 v 184, 64 v 182). In the 9 fights where we died earlier, the leek that landed the last hit held more
+  power than us in only 3 - several leeks hit us, so the killer's power explains nothing there (a first count
+  that said "2 to 4 times our power" read their power at the end of the fight, our kill included: wrong);
+- kills: 2.2 a fight for us, 3.85 for the winners. Other leeks took 111 kills while we were alive, 70 of them on
+  turns 1-6. Of the 54 victims under 800 life at our turn before, about half stood beyond walking reach (15 cells)
+  but within teleport reach (16-27 cells); under 400 life: 6% in walking reach, 76% in teleport reach;
+- mid and late game (2-4 enemies left) we often have no attack at all: focus at 7-8 cells without line of sight,
+  "attacking plans evaluated=0", shields recast and a sword swung in the air.
+
+How the leeks placed 1st use the two chips we ignored (43 real fights, `tools/ait/br_tele.py`):
+
+| Chip | Casts | Turn | Enemies alive | Their life | Nearest enemy before -> end of turn | Damage after it | Kill that turn |
+|---|---|---|---|---|---|---|---|
+| teleportation | 37 | 14.9 | 3.4 | 2029 | 11.7 -> 8.5 | 528 | 27% |
+| inversion | 15 | 14.2 | 3.9 | 1968 | 4.9 -> 8.6 | 879 (842 on the swapped target) | 33% (target dead by their next turn: 50%) |
+
+Teleportation is their reach: full life, target out of range, teleport, shoot, often for the kill. Inversion (4 TP:
+swap + 20% vulnerability for one turn) opens a burst on a target at about 5 cells. Leeks placed 4th or worse cast
+both early (turn 5-6, 6-7 enemies alive) with half the damage.
+
+### Warm-up 2 of round 3 on ait_r3x (2026-11-25 14:00 UTC, 105 entries, 50 fights)
+
+10th in the site ranking (rating 1421; 52nd / 999 after warm-up 1). The night's own score: **0.804 = mean place
+2.76**, 11th of 105 by score, 24 wins / 8 draws / 18 losses (4th most wins; a draw = two leeks alive at turn 64).
+Top of the night: mikafouenski 0.924, EstebanC3 0.873, then nine entries between 0.831 and 0.804. With the 20
+official tests (2.25) that is 2.61 over 70 real fights; the old file: 4.98 over 23. Our 23 saved fights: mean place
+2.70, 2.48 kills, 0 errors, 0 cut turns; 4 of them ended 5th to 10th (dead on turns 3, 6, 7, 15: two or three strong
+leeks on us from the first turns, replies predicted at a quarter to a half of what landed, no way out) - about 0.7
+place of the average; 4 draws (in one we took 0 damage and could not reach the last leek).
+
+### Kills, teleportation and inversion: `tools/ait/mk_hunt.py` -> `V10/ab/ait_r3g.py` (2026-11-25, not uploaded at 14:00 UTC)
+
+Owner: "Add teleportation and inversion. Also, killing a leek during a BR gives us a buff for the rest of the fight".
+On top of the live candidate (ait_r3x):
+
+- **Kill value** = (10 + victim's power / 2) / (100 + our power): the share of our damage multiplier the kill adds
+  (0.11 on turn 2, 0.2-0.5 later), instead of a flat 0.15; a kill on a cell where the others then kill us stays at 0.15.
+- **Teleport-then-shoot** (the JUMP_REACH plans, with the landing cell in the plan signature and their own end
+  cells: the 2 least threatened, the 2 farthest, the 2 nearest hidden within the MP left).
+- **Far kill target**: teleportation ready and an enemy beyond walking reach that one teleport + one item kills -
+  it becomes the turn's focus (the one holding the most power), unless the focus in reach is itself a kill.
+- **Flee**: only when our life minus what they can deal on our cell is under 35% of our max life - heal / shield chips,
+  then teleport to the cell farthest from every enemy.
+- **Inversion** as an attack opener: swap simulated (we end on the target's cell, the other leeks' threat is read
+  there, the target's reply is mirrored), 20% vulnerability on the target for the rest of the turn.
+- **Gate (HUNT_N = 3)**: with more than 3 enemies alive, teleport-then-shoot and inversion plans are kept only when
+  they kill. Without it (`ait_r3h.py`): teleport + one sword hit on turn 3, inversion every 4 turns as a damage
+  filler (55 casts in 3 fights, no kill), 5.2 / 5.65 mean place against 5.8 / 5.35 for the live file over 7 fights.
+
+Server rig, mean place (lower is better), all fights without an AI error:
+
+| Fight mix | Fights | Live ait_r3x | ait_r3g |
+|---|---|---|---|
+| live 5 : r3g 5 | 30 | 5.70 (wins 8%, top 3 25%, kills 0.65) | **5.30** (wins 12%, top 3 35%, kills 1.15) |
+| 2 idle : 2 ait_r2f : 3 live : 3 r3g | 30 | 3.92 (wins 17%, top 3 46%, kills 1.22) | **3.58** (wins 17%, top 3 52%, kills 1.64) |
+
+About 0.35-0.4 place in both mixes (240 leek-fights an arm; together about 1.5 standard errors: a lean, not a
+proof); kills clearly up. Chip use of r3g in those 60 fights: teleportation 211 casts (about 1 a leek-fight), a kill
+that turn on 35%; inversion 68 casts, 789 damage after it, a kill on 29% - the winners' figures above are 27% and 33%.
+Kill value x2 (`ait_r3g2.py`) against x1 in the weak-field mix: 3.71 against 3.93 after 23 fights, no difference
+shown (final, 30 fights: 3.69 against 3.96). Multi-target on idle turns (`ait_r3m.py`): 3.77 against 3.56 for r3g
+after 19 fights, no gain.
+
+**Uploaded 14:51 UTC 11-25** (owner: "Upload the tournament version and test it"): `10.0/V10/v10_ait.py` = minified
+`ait_r3g.py` (229,088 characters, copy `data/ait/v10_ait_r3g.min.py`; the previous version: `v10_ait_r3x.min.py`).
+The last 20 official tests of the day, real entries (`data/ait/r3test_g/`):
+
+| Version | Fights | Mean place | Wins | 2nd-3rd | 4th | 5th or worse | Kills a fight |
+|---|---|---|---|---|---|---|---|
+| ait_r3x, official tests | 20 | 2.25 | 6 | 12 | 2 | 0 | 2.20 |
+| ait_r3x, warm-up 2 (whole night) | 50 | 2.76 | 24 (+ 8 draws) | | | | 2.23 |
+| ait_r3x, both | 70 | 2.61 | 30 (43%) | | | | |
+| **ait_r3g, official tests** | 20 | **2.60** | **10 (50%)** | 6 | 1 | 3 | 3.05 |
+
+No error, no cut turn, no fallback; turn operations max 6.0M. Teleportation: 16 casts, a kill that turn on 8;
+inversion: 21 casts, 733 damage after it, a kill on 5; the far kill target chosen 12 times. Reading: the same mean
+place as the previous version over its 70 fights, with second and third places turned into wins and three bad fights
+(10th: three leeks on us before our first turn, dead on turn 2; 8th: dead on turn 5 after three turns of healing;
+5th: a teleport kill on turn 4 with 8 enemies alive, then hit every turn). Early deaths are the open problem of both
+versions: every enemy in range counts as hitting us at 60% (`others_threat`), so no cell looks safer than another
+in a crowd and the flee plans do not win; real entries aim at their nearest enemy on about 80% of their casts.
+
+Tools of the day: `br_ab.py` (local free-for-all rig; the local generator's `Scenario.java` now reads `type` /
+`context`), `srv_br.py` (server rig), `br_test.py` (official tests), `br_night.py` (reader for real or rig fights),
+`mk_r3.py` / `mk_ffa.py` / `mk_tgt.py` / `mk_self.py`, `build_r3.sh`, `mk_hunt.py` (kills, teleportation, inversion),
+`br_tele.py` (every teleportation / inversion cast in saved fights).
+
+## Round 6: 1 v 1, level 10 (2026-11-29)
+
+Kit: 207 life, STR 12, WIS 28, RES 10, TP 11, MP 4; machine gun (4 TP, 3 hits 10-15), pistol, ice, pebble (2-34),
+shock, bandage, protein (raw STR +80-100 for 2 turns, cooldown 3), helmet (absolute shield 15 for 2 turns, cooldown 3).
+
+| Night | File | Place | W-D-L | Score |
+|---|---|---|---|---|
+| warm-up 3 | ait_r5g2 | 34 / 129 | 48-17-35 | 0.565 |
+| official | ait_r6k (draw fix: fire pull, inert enemy) | 43 / 131 | 112-12-76 | 0.59 |
+
+The draw fix worked (draws 17% -> 6%). Losses grew in 9-20 turn fights. By the opponent's place that night: top 10
+1-0-4, 11-30 3-3-14, 31-60 54-8-54, 61+ 54-1-4. Autopsy of the 203 official fights (data/ait/r6n4/f):
+
+- Damage per attack TP vs the top 60: theirs 9.3, ours 5.7-6.2. They spent 71% of their attack TP under protein
+  (ours 50%) and attacked our helmet unbuffed 117 times (we attacked theirs ~400 times). Ice or pistol into a helmet
+  without protein: 0.8-0.9 damage per TP; machine gun on a bare target with protein: 17.
+- In the 54 losses vs places 31-60 they healed 91 a fight, we healed 29.
+- Engine timing (actions 302 / 303): an effect cast on turn n is removed at the start of its holder's turn n + 2, so a
+  helmet covers two enemy turns.
+- Planner (local diagnostic, V10/ab/ait_r6qd.py logs V10H): the helmet went out every time it was ready, also on turns
+  with a predicted reply of 0, and was on cooldown when the burst came (predicted reply 154, no helmet). On the server
+  only 17 of 524 turns with a predicted reply >= 60 carried a helmet. The self-cast openers never combined a shield
+  with a heal or a buff, and the shield group came last under the ops cut.
+- Already written for level 300 and off: SHIELD_HOLD (shield only where a reply is predicted) and BUFF_SYNC (damage
+  buffs only on a strike turn or as prep within reach).
+
+Test pool (tools/ait/pool.py): six kit-agnostic style bots (V10/ab/pool_bot.py) plus clones of real opponents
+(`tools/ait/clone_prof.py` -> STYLE='clone': heal threshold, when it shields, protein timing, fires into a shield
+or not, range, kite, item mix). r6k vs 16 clones: 0.76 (real 0.39 vs the same farmers), Pearson 0.62, Spearman 0.69
+per opponent. The clones are too easy (7-turn fights vs 18 real). Single runs of 8 fights per opponent swing by
++-0.2: compare versions in interleaved rounds only.
+
+Not adopted: life-race leaf (mk_race.py, non-transitive), exchange rollout leaf (mk_roll.py: clones 0.66 vs 0.76,
+costs plans under the ops cap: 52 -> 29 a turn).
+
+Interleaved A/B (3 rounds, turtle + 9 clones, 4 fights a side a round, 240 fights an arm):
+
+| Arm | Score | Rounds | Turtle |
+|---|---|---|---|
+| r6k (live) | 0.604 +-0.032 | 0.61 / 0.56 / 0.64 | 0.46 |
+| r6kx = r6k + SHIELD_HOLD + BUFF_SYNC | **0.650** +-0.031 | 0.66 / 0.64 / 0.65 | 0.54 |
+| r6q = r6k + all openers, cell-first loop (mk_pre.py) | 0.521 | 0.55 / 0.51 / 0.50 | 0.12 |
+| r6qx = r6q + both switches | 0.525 | 0.59 / 0.50 / 0.49 | 0.38 |
+
+r6kx check (8 a side): bots 0.89 (idle 16/16 in 8 turns, turtle 10-6), 0 errors; vs r6k 8-8, r5g2 8-8, r6j 6-10.
+The extra openers hurt; the two level-300 switches help on this kit. Not uploaded (no round open).
+
+### Opponent model (V11 OPP_MODEL, 2026-11-29, not adopted)
+
+Reply-model error on 432 pool fights (r6kx / V11, 2,437 enemy turns; predicted = our `V10 ... reply=` line, actual =
+the damage taken in the enemy turn that followed): actual / predicted 0.80. The gap sits on the turns the enemy spends
+TP on itself: shield + buff + heal + attack, predicted 69, taken 30 (161 turns); shield + heal + attack 78 vs 52 (144).
+The reply's enemy never casts its own shield, and our next turn is planned against an enemy without that helmet.
+
+OPP_MODEL (60_search.py, off by default): per enemy, from its chip cooldowns at each of our turns (cast = cooldown
+back at its base, chance = cooldown <= 1 at the end of our previous turn; checked against the action log, exact), the
+share of chances on which it casts each self shield (binned: within our walk + range or not), heal (chance = missing
+more than half the heal) and damage buff. After OPP_MIN 2 chances: a shield cast >= OPP_ON 0.6 goes up first in its
+reply (TP and shield on its side); a heal / buff cast <= OPP_OFF 0.25 leaves the reply and the heal capacity. Log line
+`V11O T<n> habits <item>[n|f]:<casts>/<chances>`. det PASS with the switch off (solo_main 12/12, ait_r5 1/1).
+
+Interleaved A/B, same build, RIG_AIT copies v10_chk_v11t (off) / v10_chk_v11o (on), 3 rounds x turtle + 9 clones:
+
+| Arm | W-D-L | Score | actual / predicted reply | turns off by > 40 HP (over / under) |
+|---|---|---|---|---|
+| off (v11t) | 153-0-87 | **0.637** | 0.83 | 155 / 70 of 1,390 |
+| on (v11o) | 150-0-90 | 0.625 | 0.94 | 126 / 93 of 1,389 |
+
+The prediction is better calibrated, the result does not move (diff -0.012, SE ~0.045; per clone both ways). New
+miss: buff + heal + attack turns now under-predicted (37 vs 57): the forced shield takes TP the enemy spent on protein
+(helmet and protein share cooldown 3, it alternates). Reading: on this kit the reply's accuracy is not what loses
+fights; the autopsy gaps are our own play (9.3 vs 5.7-6.2 damage per attack TP, heals 91 vs 29 a fight).
+
+### Heal credit (V11 HEAL_W, 2026-11-29, A/B running)
+
+Our heals on the same 240 control fights (v11t), by life missing at the start of the turn, bandage cast rate:
+
+| Missing | Our turns | We cast | Enemy turns | Enemy casts |
+|---|---|---|---|---|
+| < 33 | 1,224 | 0.01 | 898 | 0.00 |
+| 33-80 | 249 | 0.22 | 244 | 0.60 |
+| 80-140 | 162 | 0.15 | 296 | 0.95 |
+| 140+ | 149 | 0.15 | 320 | 1.00 |
+
+Healed per fight: us 19, enemies 106. Bandage = 2 TP for ~33 HP (wisdom 28), ~16 HP per TP; our attacks ~6 damage per
+TP. In score_end, damage dealt gets `k_aggr x dealt / their max` on top of the leaf; a heal had only the leaf, and the
+level-300 value net barely sees life at level 10. `HEAL_W` (default 0) adds `k_aggr x HEAL_W x healed / our max`.
+A/B v11t (0) vs v11h (1.0), same protocol as above: running at the time of writing (`data/ait/pool/ab7_*.txt`).
+
 ## Open
 
 - Exact replies also apply to the ladder's team fights (farmer / team): not tested there, nothing deployed.
 - The reply model still assumes a damaged enemy casts its heal chips first (ladder fight 54907753): not measured, no fix.
 - Never used in the round 2 kit: jump, loam, mutation, crushing, devil strike. Single-target buffs are never given to allies.
-- Round 3 (free-for-all of 10) template was not published; run the audit on it first.
+- Round 3: the candidate is not uploaded (owner's word); see the section above.

@@ -958,6 +958,64 @@ def anti_watch(B):
     elif o['ready'] and tick > 0 and B['pf'] + tick >= ANTIDOTE_TRIGGER:
         o['skips'] += 1
     o['ready'] = cd <= 1
+OPP_MODEL = False
+OPP_MIN = 2
+OPP_ON = 0.6
+OPP_OFF = 0.25
+OPP = {'eid': None, 'prev': None, 'n': {}, 'k': {}}
+def opp_role(it):
+    pass
+    if it.weapon or it.offensive or it.special or not it.self_cast or it.cooldown <= 0:
+        return None
+    if it.types & SH_TYPES:
+        return 'S'
+    if it.types & RB_TYPES:
+        return 'B'
+    if E_HEAL in it.types:
+        return 'H'
+    return None
+def opp_heal(it, B):
+    return sum(avg(e) for e in it.effects if e[0] == E_HEAL) * (1 + max(0, B['cur'].get('wisdom', 0)) / 100.0)
+def opp_watch(B):
+    pass
+    o = OPP
+    if o['eid'] != B.get('id'):
+        o['eid'] = B.get('id'); o['prev'] = None; o['n'] = {}; o['k'] = {}
+    prev = o['prev']; o['prev'] = None
+    if prev is None:
+        return
+    pcd, near, life, mx = prev
+    for it in B['items']:
+        r = opp_role(it)
+        p = pcd.get(it.id)
+        if r is None or p is None or p > 1:
+            continue
+        if r == 'H' and mx - life <= 0.5 * opp_heal(it, B):
+            continue
+        key = (it.id, near if r == 'S' else None)
+        o['n'][key] = o['n'].get(key, 0) + 1
+        if it.current_cooldown() >= it.cooldown:
+            o['k'][key] = o['k'].get(key, 0) + 1
+def opp_end(B, ent, near):
+    pass
+    if OPP['eid'] != B.get('id'):
+        return
+    OPP['prev'] = ({it.id: it.current_cooldown() for it in B['items'] if opp_role(it) is not None}, bool(near),
+                   ent.life or 0, ent.maxLife or 0)
+def opp_rate(iid, near=None):
+    n = OPP['n'].get((iid, near), 0)
+    if n < OPP_MIN:
+        return None
+    return OPP['k'].get((iid, near), 0) / float(n)
+def opp_off(it, B0):
+    pass
+    if not OPP_MODEL or OPP['eid'] != B0.get('id'):
+        return False
+    r = opp_rate(it.id)
+    return r is not None and r <= OPP_OFF
+def opp_note():
+    return ' '.join('%d%s:%d/%d' % (k[0], '' if k[1] is None else ('n' if k[1] else 'f'), OPP['k'].get(k, 0), n)
+                    for k, n in sorted(OPP['n'].items(), key=lambda x: str(x[0])))
 def cov_ours(A1, B1, our_cell):
     pass
     cv = A1.get('cov')
@@ -1181,6 +1239,11 @@ class Ctx:
         self.b_off_nw = [it for it in self.b_off if not it.weapon]
         self.b_antidote = [it for it in B0['items'] if not it.weapon and it.current_cooldown() <= 1
                            and E_ANTIDOTE in it.types]
+        self.b_dmgbuff = [it for it in B0['items'] if REPLY_BUFF and not it.weapon and it.current_cooldown() <= 1
+                          and it.self_cast and it.types & RB_TYPES and E_REMOVE_SHK not in it.types and not opp_off(it, B0)]
+        self.b_habit = [it for it in B0['items'] if OPP_MODEL and OPP['eid'] == B0.get('id') and opp_role(it) == 'S'
+                        and it.current_cooldown() <= 1]
+        self.a_reach = A0['mp_live'] + max([it.maxr for it in A0['items'] if it.offensive and not it.special] + [0])
         if COVID_HOLD and self.b_antidote and ANTI_OBS['eid'] == B0.get('id') and ANTI_OBS['skips'] >= 1 and not ANTI_OBS['uses']:
             self.b_antidote = []
         self.b_cleanse = [it for it in B0['items'] if not it.weapon and it.current_cooldown() <= 1
@@ -1193,11 +1256,11 @@ class Ctx:
             if it.weapon or it.offensive or it.special:
                 continue
             cd = it.current_cooldown()
-            if cd <= 1 and it.cooldown >= 0:
+            if cd <= 1 and it.cooldown >= 0 and not opp_off(it, B0):
                 amt = sum(avg(e) for e in it.effects if e[0] in (E_HEAL, E_VITALITY)) * wis
                 if amt > 0:
                     hl.append((amt, it.cost))
-            if cd <= (0 if it.cooldown < 0 else 1):
+            if cd <= (0 if it.cooldown < 0 else 1) and not opp_off(it, B0):
                 amt = sum(avg(e) for e in it.effects if e[0] == E_HEAL) * wis
                 if amt > 0:
                     self.b_heals.append((amt, it.cost))
@@ -1559,7 +1622,7 @@ def _reply_kills(a, b, rep):
     pass
     ta = copy_side(a); tb = copy_side(b); ts = {'tp': 0, 'mp': 0}
     if rep[3] is not None:
-        apply_item(rep[3], tb, ta, ts)
+        apply_item(rep[3], tb, tb if rep[3].self_cast else ta, ts)
     for it in rep[1]:
         if it.offensive:
             apply_item(it, tb, ta, ts, rep[2])
@@ -1574,16 +1637,17 @@ def _reply_best(cx, a, b, our_cell, tp, mp, d_str, uh, amp):
         best = (0.0, B0['cell'], [], 1.0, None)
         sab = (state_sig(a), state_sig(b))
         pres = [(None, tp)] + [(iv, tp - iv.cost) for iv in getattr(cx, 'b_inv', []) if iv.cost < tp]
+        pres += [(bf, tp - bf.cost) for bf in (getattr(cx, 'b_dmgbuff', None) or []) if bf.cost < tp]
         for pre, tp_ in pres:
             for sig, ec, acts, f in enemy_options(cx, our_cell, tp_, mp, amp):
-                if pre is not None and not (pre.minr <= dist(ec, our_cell) <= pre.maxr):
+                if pre is not None and not pre.self_cast and not (pre.minr <= dist(ec, our_cell) <= pre.maxr):
                     continue
                 nk = (sig, sab) if pre is None else (sig, sab, pre.id)
                 net = _NETS.get(nk)
                 if net is None:
                     ta = copy_side(a); tb = copy_side(b); ts = {'tp': 0, 'mp': 0}
                     if pre is not None:
-                        apply_item(pre, tb, ta, ts)
+                        apply_item(pre, tb, tb if pre.self_cast else ta, ts)
                     for it in acts:
                         if it.offensive:
                             apply_item(it, tb, ta, ts, f)
@@ -1597,6 +1661,19 @@ def _reply_best(cx, a, b, our_cell, tp, mp, d_str, uh, amp):
         rep = (best[1], best[2], best[3], best[4])
         cx.replies[key] = rep
     return rep
+REPLY_BUFF = False
+RB_TYPES = {E_BUFF_STR, E_RAW_STR, E_RAW_MAG, E_RAW_SCI, E_RAW_POW}
+SHIELD_HOLD = False
+SHIELD_HOLD_W = 0.1
+SH_TYPES = {E_ABS_SHIELD, E_REL_SHIELD, E_RAW_ABS, E_RAW_REL}
+END_CAP = False
+END_CAP_OPS = 2000000
+END_CAP_LOC = 4
+END_CAP_REST = 2
+EXCH_W = 0
+HEAL_W = 0.0
+BFS = False
+BFS_K = 2
 def enemy_reply(cx, A1, B1, our_cell):
     pass
     a = copy_side(A1); b = copy_side(B1)
@@ -1637,6 +1714,12 @@ def enemy_reply(cx, A1, B1, our_cell):
                 b_nh = copy_side(b)
             b['life'] += min(amt, missing); tp -= cost
     b['unheal'] = False
+    if cx.b_habit:
+        near = dist(our_cell, b['cell']) <= cx.a_reach
+        for it in cx.b_habit:
+            r = opp_rate(it.id, near)
+            if r is not None and r >= OPP_ON and it.cost <= tp:
+                apply_item(it, b, b, {'tp': 0, 'mp': 0}); tp -= it.cost
     amp = bool(b.get('amputated'))
     b['amputated'] = False
     b['cur']['strength'] -= d_str
@@ -1656,7 +1739,7 @@ def enemy_reply(cx, A1, B1, our_cell):
         cx.dbg = (tp, mp, -1 if o is None else len(o), ec, f, ' '.join(it.name for it in acts), amp, ret)
     s = {'tp': 0, 'mp': 0}
     if pre is not None:
-        apply_item(pre, b, a, s)
+        apply_item(pre, b, b if pre.self_cast else a, s)
     for it in acts:
         if it.offensive:
             apply_item(it, b, a, s, f)
@@ -2491,6 +2574,12 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     setup_reach = (A['mp_live'] + max([it.maxr for it in si_all] + [0])) if si_all else 0
     a_reach = strike_reach(A, cx)
     acc = [best, evaluated]
+    try:
+        capx = END_CAP and System.maxOperations <= END_CAP_OPS
+        bfs = BFS and not capx and System.maxOperations <= END_CAP_OPS
+    except Exception:
+        capx = False; bfs = False
+    jobs = []
     tops = []
     def score_end(e, plan, r, sigb, is_setup, prep, lasting, healable, self_lost):
         pass
@@ -2521,9 +2610,14 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                 v = leaf(cx, A1, B1, e, t, sigb[0])
             if REPLY_CUT and cx.cut:
                 return 'cut'
+            if SHIELD_HOLD and cx.last_reply <= 0 and any(st_[0] == 'use' and not st_[1].weapon and st_[1].types & SH_TYPES
+                                                          for st_ in plan):
+                v -= SHIELD_HOLD_W
         v += k_aggr * (dealt - HEALABLE_W * healable + lasting) / b_max
         if self_lost > 0:
             v -= k_aggr * self_lost / a_max
+        if EXCH_W and B1['life'] > 0 and not (EXCH_PASS_OFF and PASSIVE_ST[3]):
+            v -= k_aggr * EXCH_W * cx.last_reply / a_max
         if COVID_SPREAD and COV_DIST:
             cvb = B1.get('cov')
             pc_ = cov_p(de) if (cvb is not None and B1['life'] > 0) else 0.0
@@ -2531,6 +2625,10 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                 v -= k_aggr * 0.5 * pc_ * cvb[0] * cov_turns(cx, A1, cvb) / a_max
             if A1['pf'] < A['pf']:
                 v += k_aggr * 0.5 * (A['pf'] - A1['pf']) * (1.0 - pc_) / a_max
+        if HEAL_W:
+            hg_ = A1['life'] + self_lost - A['life']
+            if hg_ > 0:
+                v += k_aggr * HEAL_W * hg_ / a_max
         if HOT_W:
             g1 = A1['groups'].get('heal_ot', 0) - A['groups'].get('heal_ot', 0)
             if g1 > 0:
@@ -2545,6 +2643,14 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
             v -= STANDOFF_W * pr
         if IDLE[0] >= (3 if AGGRO <= 1.0 else 1) and d_now > maxr:
             v += ENGAGE_W * pr * AGGRO * (d_now - de)
+        if PASS_PULL and PASSIVE_ST[3] and PASSIVE_WD:
+            w0_ = PASSIVE_WD.get(cell0); w1_ = PASSIVE_WD.get(e)
+            if w0_ is not None and w1_ is not None:
+                v += PASS_PULL * pr * (w0_ - w1_)
+        if FIRE_PULL and FIRE_WD and dealt <= 0:
+            f0_ = FIRE_WD.get(cell0); f1_ = FIRE_WD.get(e)
+            if f0_ is not None and f1_ is not None:
+                v += FIRE_PULL * pr * (max(f0_, FIRE_ST[4]) - max(f1_, FIRE_ST[4]))
         acc[1] += 1
         if dealt > 0:
             cx.n_atk += 1
@@ -2583,7 +2689,18 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
         else:
             ends = end_cells(cx, c1, reach, ecell)
         if END_LOCAL and sim['mp'] > 0:
-            ends = ends + [c for c in local_ends(cx, c1, sim['mp'], ecell) if c not in ends]
+            loc_ = [c for c in local_ends(cx, c1, sim['mp'], ecell) if c not in ends]
+            if capx:
+                ends = ends[:1] + loc_[:END_CAP_LOC] + ends[1:1 + END_CAP_REST]
+            else:
+                ends = ends + loc_
+        else:
+            loc_ = []
+            if capx:
+                ends = ends[:1 + END_CAP_REST]
+        if bfs:
+            jobs.append((plan, r, sigb, is_setup, prep, lasting, healable, self_lost, ends, ends[:1] + loc_[:BFS_K]))
+            continue
         for e in ends:
             n_end += 1
             if n_end & CHK_E == 0 and over():
@@ -2597,6 +2714,28 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                 pbest = v
         if WIDE_ENDS and pbest is not None and B1['life'] > 0 and sim['mp'] > 0:
             tops.append((pbest, oi, plan, r, sigb, is_setup, prep, lasting, healable, self_lost, ends))
+    if bfs and jobs:
+        stop = False
+        for pas in (0, 1):
+            for plan, r, sigb, is_setup, prep, lasting, healable, self_lost, ends, first in jobs:
+                if acc[1] >= 2 and over():
+                    stop = True
+                    break
+                lst = first if pas == 0 else [c for c in ends if c not in first]
+                n_end = 0
+                for e in lst:
+                    n_end += 1
+                    if n_end & CHK_E == 0 and over():
+                        stop = True
+                        break
+                    v = score_end(e, plan, r, sigb, is_setup, prep, lasting, healable, self_lost)
+                    if v == 'cut':
+                        stop = True
+                        break
+                if stop:
+                    break
+            if stop:
+                break
     if WIDE_ENDS and tops and not over(0.9):
         tops.sort(key=lambda x: (-x[0], x[1]))
         allc = sorted(reach, key=lambda c: (geo(c, ecell)[1], dist(c, ecell), c))
@@ -4716,6 +4855,7 @@ def pumpkin_turn():
 FORCE_PROFILE = None
 FORCE_CONTEXT = None
 RIG_AIT = False
+SMALL_LVL = 100
 MODE_TYPES = (1, 2, 3, 5, 6)
 MODE_NAMES = {1: 'farmer', 2: 'team', 3: 'br', 5: 'war', 6: 'chest'}
 LEEK_IDS = {129288: 'gt', 129296: 'payou'}
@@ -4733,6 +4873,8 @@ PROFILES = {
             'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 0, 'TUR_LATE': 20,
             'TUR_NEAR': True, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
     'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {}, 'ait_duel': {},
+    'ait_small': {'PASSIVE': True, 'PASSIVE_N': 3, 'PASS_PULL': 0.03, 'INERT_N': 3, 'FIRE_PULL': 0.03, 'FIRE_IDLE': 8,
+                  'REPLY_BUFF': True, 'EXCH_W': 1.0, 'SHIELD_HOLD': True, 'SHIELD_HOLD_W': 0.1, 'BUFF_SYNC': True},
     'gt': {'LIFE_DMG': True, 'SUMMON_W': True, 'BUFF_SYNC': True, 'REPLY_FULL': True, 'REPLY_LOS': True,
            'REPLY_RET_W': 0.3, 'REPLY_CUT': True, 'END_LOCAL': True},
     'payou': {'COVID_SPREAD': True, 'SELF_ANTIDOTE': True, 'ANTI_LAST': True, 'SHK_CLEANSE': True, 'HOT_PREFIX': True,
@@ -4794,7 +4936,7 @@ def detect_context():
     if CTX:
         return CTX
     out = {'origin': 'ladder', 'shape': 'duel', 'boss': None, 'ait': False, 'conf': 'fallback',
-           'own_team': True, 'turret_killable': False, 'role': None, 'type': None, 'context': None}
+           'own_team': True, 'turret_killable': False, 'role': None, 'type': None, 'context': None, 'level': None}
     try:
         ftype = _get(Fight, 'type', None)
         fctx = _get(Fight, 'context', None)
@@ -4850,6 +4992,7 @@ def detect_context():
                 lives = sorted(_get(e, 'maxLife', 0) for e in foe_leeks)
                 out['turret_killable'] = _get(et, 'maxLife', 10 ** 9) <= 2 * lives[len(lives) // 2]
         out['role'] = kit_role(m)
+        out['level'] = _get(m, 'level', None)
     except Exception as ex:
         try:
             Debug.log('V11C detect error %s: %s' % (type(ex).__name__, str(ex)[:120]))
@@ -4857,9 +5000,9 @@ def detect_context():
             pass
     CTX.update(out)
     try:
-        Debug.log('V11C T%s type=%s ctx=%s boss=%s -> %s/%s conf=%s role=%s turret_killable=%s' % (
+        Debug.log('V11C T%s type=%s ctx=%s boss=%s -> %s/%s conf=%s role=%s turret_killable=%s level=%s' % (
             _get(Fight, 'turn'), CTX['type'], CTX['context'], CTX['boss'], CTX['origin'], CTX['shape'], CTX['conf'],
-            CTX['role'], CTX['turret_killable']))
+            CTX['role'], CTX['turret_killable'], CTX['level']))
     except Exception:
         pass
     return CTX
@@ -4875,19 +5018,22 @@ def leek_profile():
     return 'main', 'default'
 def mode_layers(t):
     return ['mode', 'mode_%d' % t] if t in MODE_TYPES else []
+def ait_layers(ctx):
+    small = ctx.get('level') is not None and ctx['level'] < SMALL_LVL
+    return ['ait', 'ait_' + ctx['shape']] + (['ait_small'] if small else [])
 def profile_layers(ctx):
     pass
     fp = FORCE_PROFILE
     if fp is not None:
         fp = PROFILE_ALIAS.get(fp, fp)
         if fp == 'ait':
-            return ['ait', 'ait_' + ctx['shape']]
+            return ait_layers(ctx)
         for t, n in MODE_NAMES.items():
             if fp == n:
                 return mode_layers(t)
         return mode_layers(ctx['type']) + [fp]
     if ctx['origin'] == 'ait':
-        return ['ait', 'ait_' + ctx['shape']]
+        return ait_layers(ctx)
     p, _ = leek_profile()
     return mode_layers(ctx['type']) + [p]
 def bind_dispatch():
@@ -5279,6 +5425,70 @@ def fallback(enemy):
     except Exception as ex:
         log('V10 fallback error ' + type(ex).__name__ + ': ' + str(ex)[:200])
 LAST_LIVES = (-1, -1)
+PASSIVE = False
+PASSIVE_N = 3
+PASSIVE_WD = {}
+EXCH_PASS_OFF = False
+PASS_PULL = 0
+INERT_N = 3
+FIRE_PULL = 0
+FIRE_IDLE = 8
+FIRE_WD = {}
+FIRE_SAFE = False
+FIRE_FULLMP = False
+FIRE_LATE = 12
+FIRE_ST = [0.0, 0, False, -1, 1]
+def fire_from(ec, mr, m):
+    FIRE_WD.clear(); own = m.cell.id
+    x0, y0 = cxy(ec); frontier = []
+    for dx in range(-mr, mr + 1):
+        k = mr - abs(dx)
+        for dy in range(-k, k + 1):
+            if dx == 0 and dy == 0:
+                continue
+            n = Field.cellFromXY(x0 + dx, y0 + dy)
+            if n is None or n.obstacle or (not n.empty and n.id != own):
+                continue
+            try:
+                ok_ = bool(Field.lineOfSight(n.id, ec, [m]))
+            except Exception:
+                ok_ = bool(Field.lineOfSight(n.id, ec))
+            if ok_:
+                FIRE_WD[n.id] = 0; frontier.append(n.id)
+    nsrc = len(frontier); step = 0
+    while frontier and step < 60:
+        step += 1; nxt = []
+        for c in frontier:
+            x, y = cxy(c)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = Field.cellFromXY(x + dx, y + dy)
+                if n is None:
+                    continue
+                nid = n.id
+                if nid in FIRE_WD or n.obstacle or (not n.empty and nid != own):
+                    continue
+                FIRE_WD[nid] = step
+                nxt.append(nid)
+        frontier = nxt
+    return nsrc
+def walk_from(src, own):
+    PASSIVE_WD.clear(); PASSIVE_WD[src] = 0
+    frontier = [src]; step = 0
+    while frontier and step < 60:
+        step += 1; nxt = []
+        for c in frontier:
+            x, y = cxy(c)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = Field.cellFromXY(x + dx, y + dy)
+                if n is None:
+                    continue
+                nid = n.id
+                if nid in PASSIVE_WD or n.obstacle or (not n.empty and nid != own):
+                    continue
+                PASSIVE_WD[nid] = step
+                nxt.append(nid)
+        frontier = nxt
+PASSIVE_ST = [None, None, 0, False, 0]
 SUMMONS = False
 SUM_PRE = False
 SUM_PRE_D = 14
@@ -6014,6 +6224,42 @@ def turn():
         LAST_LIVES = lives
         A = snapshot(m, [x for x in mine if not x.summoned] if SUMMONS else mine)
         B = snapshot(enemy, theirs)
+        if PASSIVE and not boss:
+            PASSIVE_ST[3] = False
+            try:
+                ec_ = enemy.cell.id if enemy.cell is not None else None
+                if PASSIVE_ST[0] == enemy.id and ec_ is not None and ec_ == PASSIVE_ST[1]:
+                    PASSIVE_ST[2] += 1
+                else:
+                    PASSIVE_ST[2] = 0
+                PASSIVE_ST[0] = enemy.id; PASSIVE_ST[1] = ec_
+                PASSIVE_ST[4] = 0 if (enemy.effects or []) else PASSIVE_ST[4] + 1
+                solo_ = (len([x for x in theirs if not x.summoned and (x.life or 0) > 0]) == 1
+                         and len([x for x in mine if not x.summoned]) == 1)
+                if solo_ and PASSIVE_ST[2] >= PASSIVE_N and IDLE[0] >= PASSIVE_N:
+                    B['mp_live'] = 0; PASSIVE_ST[3] = True
+                    PASSIVE_WD.clear()
+                    if PASS_PULL and PASSIVE_ST[4] >= INERT_N:
+                        walk_from(ec_, m.cell.id)
+                    log('V10Z T%d passive enemy (%d turns on cell %d): planned with 0 MP' % (Fight.turn, PASSIVE_ST[2], ec_))
+                FIRE_WD.clear()
+                if (m.life or 0) < FIRE_ST[3] >= 0:
+                    FIRE_ST[2] = True
+                elif FIRE_ST[3] >= 0 and FIRE_ST[0] >= 5:
+                    FIRE_ST[1] += 1
+                FIRE_ST[3] = m.life or 0; FIRE_ST[4] = 1
+                if FIRE_PULL and solo_ and ec_ is not None and m.cell is not None and (PASSIVE_ST[3] or IDLE[0] >= FIRE_IDLE):
+                    mr_ = max([it.maxr for it in A['items'] if it.offensive and not it.special and it.harms] + [0])
+                    nf_ = fire_from(ec_, mr_, m)
+                    harmless_ = PASSIVE_ST[4] >= INERT_N or (FIRE_ST[1] >= 1 and not FIRE_ST[2]) or IDLE[0] >= FIRE_LATE
+                    if FIRE_SAFE and not harmless_:
+                        FIRE_ST[4] = max(1, A['mp_live'])
+                        if FIRE_FULLMP and PASSIVE_ST[3]:
+                            B['mp_live'] = enemy.maxMP or 0
+                    log('V10Z T%d fire pull: %d firing cells (range %d), ours %s steps away, floor %d (passed %d, hit %s)' % (
+                        Fight.turn, nf_, mr_, FIRE_WD.get(m.cell.id), FIRE_ST[4], FIRE_ST[1], FIRE_ST[2]))
+            except Exception as ex:
+                log('V10 passive error ' + type(ex).__name__ + ': ' + str(ex)[:200])
         if TELE_KILL and not boss:
             try:
                 alt = tele_kill_target(A, B, enemy, theirs, m)
@@ -6023,6 +6269,13 @@ def turn():
                     enemy = alt; B = snapshot(enemy, theirs)
             except Exception as ex:
                 log('V10 tele error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        if OPP_MODEL and not boss:
+            try:
+                opp_watch(B)
+                if OPP['n']:
+                    log('V11O T%d habits %s' % (Fight.turn, opp_note()))
+            except Exception as ex:
+                log('V11O error ' + type(ex).__name__ + ': ' + str(ex)[:120])
         if COVID_HOLD:
             try:
                 anti_watch(B)
@@ -6054,6 +6307,7 @@ def turn():
                 Fight.turn, len(others), others_threat(LAST_CX, A, A['cell']), others_threat(LAST_CX, A, end)))
         log('V10 T%d V=%.3f plans=%d ops=%d dealt=%.0f end_d=%s los=%s reply=%.0f | %s' % (
             Fight.turn, v, n, ops(), info[0], info[1], info[2], info[3] if len(info) > 3 else -1, desc))
+        FIRE_ST[0] = (info[3] or 0) if len(info) > 3 else 0
         k_search = cpu_ms()
         cxl = LAST_CX
         if FFA_N[0] > 1:
@@ -6114,6 +6368,12 @@ def turn():
             except Exception:
                 LAMA[0] = True
         log('V10X T%d %s | cell %s tp %s mp %s' % (Fight.turn, tr, m.cell.id, m.tp, m.mp))
+        if OPP_MODEL and not boss and alive(enemy) and m.cell is not None and enemy.cell is not None:
+            try:
+                reach_ = A['mp_live'] + max([it.maxr for it in A['items'] if it.offensive and not it.special] + [0])
+                opp_end(B, enemy, dist(m.cell.id, enemy.cell.id) <= reach_)
+            except Exception as ex:
+                log('V11O error ' + type(ex).__name__ + ': ' + str(ex)[:120])
         if CPU_STOP:
             log('V10K T%d cpu search %d ms, turn %d ms, ops %d' % (Fight.turn, k_search, cpu_ms(), ops()))
     except Exception as ex:

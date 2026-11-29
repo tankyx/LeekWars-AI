@@ -8,7 +8,7 @@ V11 is one LeekWars Python AI file, `V11/v11.py` (upload the minified copy `V11/
 | `v10_gtgabi.py` (reference `V10/ab/lad_gt_so.py`) | `gt` | GTGabi (leek 129288) |
 | `v10_payou.py` (Payou's dep9 covid branch, reference `V10/ab/lad_payou_so.py`) | `payou` | Payou (leek 129296) |
 | the garden-mode tables in those files (`MODE_SW` / `MODE_TYPE_SW`) | `mode` + `mode_<type>` | garden fights of type 1 farmer, 2 team, 3 battle royale, 5 war, 6 chest hunt |
-| the AI-tournament files (round 5: `V10/ab/ait_r5c.py`) | `ait` + `ait_<shape>` | AI tournaments (imposed builds) |
+| the AI-tournament files (round 5: `V10/ab/ait_r5c.py`; round 6, level 10: `V10/ab/ait_r6kx.py`) | `ait` + `ait_<shape>` (+ `ait_small` below level 100) | AI tournaments (imposed builds) |
 
 The code is the union of the live patch chain (ladder, Payou's covid branch, the garden modes) and the tournament steps
 of round 4 and 5, plus the reply-model fixes of `tools/mk_reply.py`. All of it sits behind switches. **Every switch's
@@ -69,6 +69,19 @@ Gates V11 added on top of the chain (each one off = the reference file's code):
   and changed the ladder's garden-mode fights;
 - `COVID_SPREAD` also gates the `V10C` covid log line and two Payou-only computations nobody else reads
   (`Item.propag`, `Ctx.a_anti`: ops only);
+- `tools/v11_port.py <patcher> [ladder values] [--skip=<anchor text>] [--dry]` replays a one-file V10 tournament
+  patcher (tools/ait/mk_*.py) onto V11/src (each anchor in exactly one module); used once for mk_r6.py on 2026-11-29
+  (the REPLY_BUFF reply opener was hand-ported into `_reply_best`). Verified: solo_main / solo_gt / solo_payou /
+  ait_r5 det PASS vs the committed V11 (gt / payou with the reference forced to the same profile).
+- `OPP_MODEL` (off everywhere, NOT adopted, 2026-11-29): in-fight opponent model in 60_search.py. `opp_watch()` (turn
+  start) / `opp_end()` (turn end) read the focus's chip cooldowns: a self shield / heal / damage buff with a cooldown
+  is "cast" when its cooldown is back at its base, a "chance" when it was <= 1 at the end of our previous turn (heals:
+  only while it missed more than half the heal; shields binned by our threat). After `OPP_MIN` chances a shield cast
+  >= `OPP_ON` goes up first in its reply; a heal / buff cast <= `OPP_OFF` leaves the reply. Log `V11O T<n> habits`.
+  Round 6 pool: reply calibration 0.83 -> 0.94 (actual / predicted), score 0.625 vs 0.637 off over 240 fights an arm.
+- `HEAL_W` (off everywhere, under test, 2026-11-29): plan credit for the life we heal this turn, weighted like the
+  damage we deal (`k_aggr x HEAL_W x healed / our max`, net of self-harm, capped at max life). Damage had that credit,
+  heals only the leaf's. Round 6 pool: we cast bandage on 15% of our turns missing 80+ HP, enemies on 95-100%.
 - `HEAL_WPN_WIS = 0` means no WIS gate at all (r5c), not `>= 0`;
 - `SUMMON_CHIPS` is rebuilt from `SUMMON_BASE` + `SUM_PRE_CHIPS` after the profile (it was computed at import);
 - `bind_dispatch()` re-binds what the module bound at load time from switches: `geo` (REPLY_LOS), `Ctx.enemy_cells`
@@ -85,7 +98,8 @@ Gates V11 added on top of the chain (each one off = the reference file's code):
      (one level, few kits) AND every leek id is negative. Bosses (Fight.type 4 or mobs only) = `boss`.
    - shape: duel / squad (farmer: one AI per side) / ffa / team_turret / team_mixed / chest_hunt / colossus / boss.
 2. picks the layers, lowest first: `mode` + `mode_<Fight.type>` (garden types 1/2/3/5/6, not in AI tournaments) <
-   `ait` + `ait_<shape>` (AI tournaments) < leek (`gt` / `payou` by `Fight.me.leekID`, then by name; never in AI
+   `ait` + `ait_<shape>` (+ `ait_small` when our leek is below `SMALL_LVL` = 100: a kit-derived layer, any round;
+   round 6 fixes, see 88_profile.py) (AI tournaments) < leek (`gt` / `payou` by `Fight.me.leekID`, then by name; never in AI
    tournaments: names are anonymised and builds imposed; everyone else = `main` = no layer);
 3. merges them into one dict, assigns the globals in one go, calls `bind_dispatch()`, logs `V11P T1 profile <layers>`
    (and the old `V10M mode N` line when the mode layer is on).

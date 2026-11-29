@@ -828,6 +828,42 @@ def turn():
         LAST_LIVES = lives
         A = snapshot(m, [x for x in mine if not x.summoned] if SUMMONS else mine)
         B = snapshot(enemy, theirs)
+        if PASSIVE and not boss:
+            PASSIVE_ST[3] = False
+            try:
+                ec_ = enemy.cell.id if enemy.cell is not None else None
+                if PASSIVE_ST[0] == enemy.id and ec_ is not None and ec_ == PASSIVE_ST[1]:
+                    PASSIVE_ST[2] += 1
+                else:
+                    PASSIVE_ST[2] = 0
+                PASSIVE_ST[0] = enemy.id; PASSIVE_ST[1] = ec_
+                PASSIVE_ST[4] = 0 if (enemy.effects or []) else PASSIVE_ST[4] + 1
+                solo_ = (len([x for x in theirs if not x.summoned and (x.life or 0) > 0]) == 1
+                         and len([x for x in mine if not x.summoned]) == 1)
+                if solo_ and PASSIVE_ST[2] >= PASSIVE_N and IDLE[0] >= PASSIVE_N:
+                    B['mp_live'] = 0; PASSIVE_ST[3] = True
+                    PASSIVE_WD.clear()
+                    if PASS_PULL and PASSIVE_ST[4] >= INERT_N:
+                        walk_from(ec_, m.cell.id)
+                    log('V10Z T%d passive enemy (%d turns on cell %d): planned with 0 MP' % (Fight.turn, PASSIVE_ST[2], ec_))
+                FIRE_WD.clear()
+                if (m.life or 0) < FIRE_ST[3] >= 0:
+                    FIRE_ST[2] = True
+                elif FIRE_ST[3] >= 0 and FIRE_ST[0] >= 5:
+                    FIRE_ST[1] += 1
+                FIRE_ST[3] = m.life or 0; FIRE_ST[4] = 1
+                if FIRE_PULL and solo_ and ec_ is not None and m.cell is not None and (PASSIVE_ST[3] or IDLE[0] >= FIRE_IDLE):
+                    mr_ = max([it.maxr for it in A['items'] if it.offensive and not it.special and it.harms] + [0])
+                    nf_ = fire_from(ec_, mr_, m)
+                    harmless_ = PASSIVE_ST[4] >= INERT_N or (FIRE_ST[1] >= 1 and not FIRE_ST[2]) or IDLE[0] >= FIRE_LATE
+                    if FIRE_SAFE and not harmless_:
+                        FIRE_ST[4] = max(1, A['mp_live'])
+                        if FIRE_FULLMP and PASSIVE_ST[3]:
+                            B['mp_live'] = enemy.maxMP or 0
+                    log('V10Z T%d fire pull: %d firing cells (range %d), ours %s steps away, floor %d (passed %d, hit %s)' % (
+                        Fight.turn, nf_, mr_, FIRE_WD.get(m.cell.id), FIRE_ST[4], FIRE_ST[1], FIRE_ST[2]))
+            except Exception as ex:
+                log('V10 passive error ' + type(ex).__name__ + ': ' + str(ex)[:200])
         if TELE_KILL and not boss:
             try:
                 alt = tele_kill_target(A, B, enemy, theirs, m)
@@ -837,6 +873,13 @@ def turn():
                     enemy = alt; B = snapshot(enemy, theirs)
             except Exception as ex:
                 log('V10 tele error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        if OPP_MODEL and not boss:
+            try:
+                opp_watch(B)
+                if OPP['n']:
+                    log('V11O T%d habits %s' % (Fight.turn, opp_note()))
+            except Exception as ex:
+                log('V11O error ' + type(ex).__name__ + ': ' + str(ex)[:120])
         if COVID_HOLD:
             try:
                 anti_watch(B)
@@ -868,6 +911,7 @@ def turn():
                 Fight.turn, len(others), others_threat(LAST_CX, A, A['cell']), others_threat(LAST_CX, A, end)))
         log('V10 T%d V=%.3f plans=%d ops=%d dealt=%.0f end_d=%s los=%s reply=%.0f | %s' % (
             Fight.turn, v, n, ops(), info[0], info[1], info[2], info[3] if len(info) > 3 else -1, desc))
+        FIRE_ST[0] = (info[3] or 0) if len(info) > 3 else 0
         k_search = cpu_ms()
         cxl = LAST_CX
         if FFA_N[0] > 1:
@@ -929,6 +973,12 @@ def turn():
             except Exception:
                 LAMA[0] = True          # not available here: never retry
         log('V10X T%d %s | cell %s tp %s mp %s' % (Fight.turn, tr, m.cell.id, m.tp, m.mp))
+        if OPP_MODEL and not boss and alive(enemy) and m.cell is not None and enemy.cell is not None:
+            try:
+                reach_ = A['mp_live'] + max([it.maxr for it in A['items'] if it.offensive and not it.special] + [0])
+                opp_end(B, enemy, dist(m.cell.id, enemy.cell.id) <= reach_)
+            except Exception as ex:
+                log('V11O error ' + type(ex).__name__ + ': ' + str(ex)[:120])
         if CPU_STOP:
             log('V10K T%d cpu search %d ms, turn %d ms, ops %d' % (Fight.turn, k_search, cpu_ms(), ops()))
     except Exception as ex:

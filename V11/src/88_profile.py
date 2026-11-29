@@ -8,6 +8,7 @@
 FORCE_PROFILE = None    # local tests: 'main' | 'gt' | 'payou' | 'ait' (= 'ait_r5') | 'farmer' | 'team' | 'br' | 'war' | 'chest'
 FORCE_CONTEXT = None    # rigs: dict merged into the detected context before the layers are chosen, e.g. {'origin': 'ait'}
 RIG_AIT = False         # server test-scenario rigs (Fight.context 0): a mirror-build fight counts as an AI tournament
+SMALL_LVL = 100         # AI tournaments with our leek below this level add the 'ait_small' layer (kit-derived, any round)
 
 MODE_TYPES = (1, 2, 3, 5, 6)     # garden fights that play the AI-tournament code: farmer, team, battle royale, war, chest hunt
 MODE_NAMES = {1: 'farmer', 2: 'team', 3: 'br', 5: 'war', 6: 'chest'}
@@ -31,6 +32,12 @@ PROFILES = {
     # per tournament shape, on top of 'ait' (empty = 'ait' as is): squad = 4 v 4 one AI per side (round 5),
     # ffa = free-for-all (round 3), team_turret = 6 v 6 with turrets (round 4), team_mixed = 8 v 8, duel = 1 v 1
     'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {}, 'ait_duel': {},
+    # small kits (our leek below SMALL_LVL; round 6 = level 10, 11 TP, 207 life): the value net (trained at level 300)
+    # is blind to life there. = V10/ab/ait_r6kx.py: r6k (mk_r6: standoff breakers PASSIVE / PASS_PULL / FIRE_PULL,
+    # the enemy reply may open with its protein, the reply weighs like our damage) + SHIELD_HOLD + BUFF_SYNC.
+    # Interleaved A/B 2026-11-29 (turtle + 9 clones of real opponents, 240 fights an arm): r6kx 0.650, r6k 0.604
+    'ait_small': {'PASSIVE': True, 'PASSIVE_N': 3, 'PASS_PULL': 0.03, 'INERT_N': 3, 'FIRE_PULL': 0.03, 'FIRE_IDLE': 8,
+                  'REPLY_BUFF': True, 'EXCH_W': 1.0, 'SHIELD_HOLD': True, 'SHIELD_HOLD_W': 0.1, 'BUFF_SYNC': True},
     # -- leek layer (ladder): GTGabi = V10/ab/lad_gt_so.py (reply bundle), Payou = V10/ab/lad_payou_so.py (covid)
     'gt': {'LIFE_DMG': True, 'SUMMON_W': True, 'BUFF_SYNC': True, 'REPLY_FULL': True, 'REPLY_LOS': True,
            'REPLY_RET_W': 0.3, 'REPLY_CUT': True, 'END_LOCAL': True},
@@ -111,7 +118,7 @@ def detect_context():
     if CTX:
         return CTX
     out = {'origin': 'ladder', 'shape': 'duel', 'boss': None, 'ait': False, 'conf': 'fallback',
-           'own_team': True, 'turret_killable': False, 'role': None, 'type': None, 'context': None}
+           'own_team': True, 'turret_killable': False, 'role': None, 'type': None, 'context': None, 'level': None}
     try:
         ftype = _get(Fight, 'type', None)
         fctx = _get(Fight, 'context', None)            # unverified on prod: may be missing -> None
@@ -168,6 +175,7 @@ def detect_context():
                 lives = sorted(_get(e, 'maxLife', 0) for e in foe_leeks)
                 out['turret_killable'] = _get(et, 'maxLife', 10 ** 9) <= 2 * lives[len(lives) // 2]
         out['role'] = kit_role(m)
+        out['level'] = _get(m, 'level', None)
     except Exception as ex:
         try:
             Debug.log('V11C detect error %s: %s' % (type(ex).__name__, str(ex)[:120]))
@@ -175,9 +183,9 @@ def detect_context():
             pass
     CTX.update(out)
     try:
-        Debug.log('V11C T%s type=%s ctx=%s boss=%s -> %s/%s conf=%s role=%s turret_killable=%s' % (
+        Debug.log('V11C T%s type=%s ctx=%s boss=%s -> %s/%s conf=%s role=%s turret_killable=%s level=%s' % (
             _get(Fight, 'turn'), CTX['type'], CTX['context'], CTX['boss'], CTX['origin'], CTX['shape'], CTX['conf'],
-            CTX['role'], CTX['turret_killable']))
+            CTX['role'], CTX['turret_killable'], CTX['level']))
     except Exception:
         pass
     return CTX
@@ -199,19 +207,24 @@ def mode_layers(t):
     return ['mode', 'mode_%d' % t] if t in MODE_TYPES else []
 
 
+def ait_layers(ctx):
+    small = ctx.get('level') is not None and ctx['level'] < SMALL_LVL
+    return ['ait', 'ait_' + ctx['shape']] + (['ait_small'] if small else [])
+
+
 def profile_layers(ctx):
     """The layer names for this fight, lowest first."""
     fp = FORCE_PROFILE
     if fp is not None:
         fp = PROFILE_ALIAS.get(fp, fp)
         if fp == 'ait':
-            return ['ait', 'ait_' + ctx['shape']]
+            return ait_layers(ctx)
         for t, n in MODE_NAMES.items():
             if fp == n:
                 return mode_layers(t)
         return mode_layers(ctx['type']) + [fp]          # 'main' is a layer too (empty until 2026-11-27)
     if ctx['origin'] == 'ait':
-        return ['ait', 'ait_' + ctx['shape']]
+        return ait_layers(ctx)
     p, _ = leek_profile()
     return mode_layers(ctx['type']) + [p]
 

@@ -346,3 +346,75 @@ def fallback(enemy):
 
 
 LAST_LIVES = (-1, -1)      # (our life, enemy life) at our previous turn; -1 = none yet
+PASSIVE = False       # 1 v 1: an enemy parked on one cell through a standoff is planned with 0 MP
+PASSIVE_N = 3       # ... after this many of our turns in a row on the same cell with nobody losing HP
+PASSIVE_WD = {}     # walking distance from the passive enemy's cell (PASS_PULL), this turn
+EXCH_PASS_OFF = False
+PASS_PULL = 0
+INERT_N = 3
+FIRE_PULL = 0     # pull toward the nearest firing cell (walking steps), plans that deal nothing
+FIRE_IDLE = 8       # ... also for a moving enemy after this many idle turns
+FIRE_WD = {}        # walking steps to the nearest cell we can fire on the enemy from, this turn
+FIRE_SAFE = False     # the pull stops one walk (our MP) short of the firing cells until the enemy is shown harmless
+FIRE_FULLMP = False  # ... and the reply is planned with its full MP until then
+FIRE_LATE = 12      # ... or until this many idle turns (a draw is close: take the risk)
+FIRE_ST = [0.0, 0, False, -1, 1]   # [predicted reply of our last plan, shots it passed, it hit us, our life last turn, pull floor]
+
+
+def fire_from(ec, mr, m):
+    # FIRE_WD = BFS steps from every cell within range 1..mr of `ec` with LoS onto it (our own body ignored)
+    FIRE_WD.clear(); own = m.cell.id
+    x0, y0 = cxy(ec); frontier = []
+    for dx in range(-mr, mr + 1):
+        k = mr - abs(dx)
+        for dy in range(-k, k + 1):
+            if dx == 0 and dy == 0:
+                continue
+            n = Field.cellFromXY(x0 + dx, y0 + dy)
+            if n is None or n.obstacle or (not n.empty and n.id != own):
+                continue
+            try:
+                ok_ = bool(Field.lineOfSight(n.id, ec, [m]))
+            except Exception:
+                ok_ = bool(Field.lineOfSight(n.id, ec))
+            if ok_:
+                FIRE_WD[n.id] = 0; frontier.append(n.id)
+    nsrc = len(frontier); step = 0
+    while frontier and step < 60:
+        step += 1; nxt = []
+        for c in frontier:
+            x, y = cxy(c)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = Field.cellFromXY(x + dx, y + dy)
+                if n is None:
+                    continue
+                nid = n.id
+                if nid in FIRE_WD or n.obstacle or (not n.empty and nid != own):
+                    continue
+                FIRE_WD[nid] = step
+                nxt.append(nid)
+        frontier = nxt
+    return nsrc
+
+
+def walk_from(src, own):
+    # PASSIVE_WD = BFS steps from `src` over walkable cells (our own cell counts as walkable)
+    PASSIVE_WD.clear(); PASSIVE_WD[src] = 0
+    frontier = [src]; step = 0
+    while frontier and step < 60:
+        step += 1; nxt = []
+        for c in frontier:
+            x, y = cxy(c)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = Field.cellFromXY(x + dx, y + dy)
+                if n is None:
+                    continue
+                nid = n.id
+                if nid in PASSIVE_WD or n.obstacle or (not n.empty and nid != own):
+                    continue
+                PASSIVE_WD[nid] = step
+                nxt.append(nid)
+        frontier = nxt
+
+
+PASSIVE_ST = [None, None, 0, False, 0]   # (+ turns in a row the enemy carried no effect) [enemy id, its cell at our previous turn, turns in a row on that cell, active now]
