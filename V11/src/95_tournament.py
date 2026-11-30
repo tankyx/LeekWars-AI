@@ -6,6 +6,14 @@ SUM_PRE_CHIPS = ('lightning_bulb',)
 BULB_COLLAR = True      # collar (WIS) on our bulbs: only for healing bulbs
 SUMMON_BASE = ('fire_bulb', 'iced_bulb', 'rocky_bulb')
 SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())        # corn left out: a plant next to us walled us in on tight maps
+# chilli_pepper (round 13 kit, 10 TP, cd 8): a rooted 650-life summon (piquant 1-3 no LoS, capsaicin = blast around
+# itself + poison). Round 13 night 1 (2,043 fights): no pepper ever acted, yet sides that cast one scored higher at equal
+# strength and fight length (strong, 12-30 turns: 0.89 vs 0.83; 31-63: 0.75 vs 0.62); strong farmers cast it on turns
+# 1-2. PEPPER: summoned before the plan on turns <= PEP_TURNS, later with the TP the plan leaves; pepper_ai fires.
+PEPPER = False
+PEP_TURNS = 2
+PEP_NEAR = 0           # ... and before the plan whenever an enemy leek is within this many cells (0 = off): our pepper plays
+                       # right after us, before the enemy moves, so one dropped next to it fires (its AI runs on the server)
 
 
 def _atk_chips(m):
@@ -85,6 +93,43 @@ def bulb_ai():
             pass
 
 
+def pepper_ai():
+    """chilli_pepper turn (rooted): capsaicin (blast around itself) with an enemy leek within 3, then piquant (1-3,
+    no line of sight) on the nearest enemy, leeks before summons, while TP lasts."""
+    try:
+        m = me()
+        if m.cell is None:
+            return
+        foes = [e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0]
+        if not foes:
+            return
+        chips = my_chips()
+        cap = chips.get('capsaicin'); piq = chips.get('piquant')
+        near = [e for e in foes if dist(m.cell.id, e.cell.id) <= 3]
+        if cap is not None and any(not e.summoned for e in near):
+            try:
+                if (cap.currentCooldown or 0) == 0 and (me().tp or 0) >= (cap.cost or 99) and me().canUseChip(cap, me()):
+                    me().useChip(cap, me())
+            except Exception:
+                pass
+        if piq is not None:
+            for _ in range(4):
+                near = sorted([e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0
+                               and 1 <= dist(me().cell.id, e.cell.id) <= 3], key=lambda e: (bool(e.summoned), e.life or 0))
+                if not near or (me().tp or 0) < (piq.cost or 99):
+                    break
+                try:
+                    if not me().canUseChip(piq, near[0]) or not ok(me().useChip(piq, near[0])):
+                        break
+                except Exception:
+                    break
+    except Exception as ex:
+        try:
+            log('V10 pepper error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        except Exception:
+            pass
+
+
 def summon_phase(enemy):
     """Summon what is ready (the free cell nearest the enemy), then the summon-only buffs on our best attack bulb."""
     m = me(); trace = []
@@ -107,7 +152,7 @@ def summon_phase(enemy):
                     continue
                 cand.append((dist(c.id, ec), c.id, c))
         cand.sort(key=lambda t: (t[0], t[1]))
-        fn = plant_ai if n == 'corn' else bulb_ai
+        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else bulb_ai
         for _, _, c in cand[:14]:
             try:
                 if not m.canUseChipOnCell(ch, c):
@@ -143,16 +188,19 @@ def summon_phase(enemy):
 
 def summon_pre(enemy):
     """SUM_PRE: an attack bulb that is ready is summoned before the plan (it costs most of our TP)."""
-    if not SUM_PRE or enemy is None:
+    pep = PEPPER and (Fight.turn <= PEP_TURNS or (PEP_NEAR > 0 and enemy is not None and enemy.cell is not None
+                                                  and me().cell is not None and dist(me().cell.id, enemy.cell.id) <= PEP_NEAR))
+    if not (SUM_PRE or pep) or enemy is None:
         return ''
     try:
         m = me(); chips = my_chips()
-        ready = [n for n in SUM_PRE_CHIPS if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
+        pre = (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if pep else ())
+        ready = [n for n in pre if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
                  and (chips[n].cost or 99) <= (m.tp or 0)]
         if not ready or m.cell is None:
             return ''
         foes = [e for e in Fight.getAliveEnemies() if not e.summoned and e.cell is not None and (e.life or 0) > 0]
-        if not foes or min(dist(m.cell.id, e.cell.id) for e in foes) > SUM_PRE_D:
+        if not foes or (ready != ['chilli_pepper'] and min(dist(m.cell.id, e.cell.id) for e in foes) > SUM_PRE_D):
             return ''
         s = summon_phase(enemy)
         return (' | presum: ' + s) if s else ''
@@ -811,7 +859,7 @@ def turn():
             if sup_pre:
                 _GEO.clear(); _GEO_E.clear()
                 ALLY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in mine if x.id != me().id and x.cell is not None]
-        if SUM_PRE and not boss:
+        if (SUM_PRE or PEPPER) and not boss:
             _sp = summon_pre(enemy)
             if _sp:
                 sup_pre += _sp

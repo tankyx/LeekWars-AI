@@ -413,3 +413,160 @@ fight with remission, armoring and serum).
 - The reply model still assumes a damaged enemy casts its heal chips first (ladder fight 54907753): not measured, no fix.
 - Never used in the round 2 kit: jump, loam, mutation, crushing, devil strike. Single-target buffs are never given to allies.
 - Round 3: the candidate is not uploaded (owner's word); see the section above.
+
+### Round 13 night 1 (warmup 1): result, field, pepper, the night-2 respec
+
+Night 1 ran entirely on the pre-respec build (life 3038, STR 224, MAG 262, RES 307), 100 fights a farmer.
+Official: **79 / 138, 37-25-38, score 0.495** (chabrogar 0.72, Rata6 0.745, Raquil 0.73 at the top; they draw 51-61
+of 100 and lose at most 9). Crawled 6,974 fights (`results_13_1_all.json`, `myfights_13_1.json`).
+
+Field, per side (our 100 fights vs the top 10):
+
+| | us | top 10 | top 10 vs kiters | us vs kiters |
+|---|---|---|---|---|
+| fights | 100 | 2,061 sides | 432 | 23 |
+| W-D-L | 37-25-38 | 807-1123-131 | 159-235-38 | 5-0-18 |
+| turns | 32 | 46 | 50 | 19 |
+| damage / turn | 183 (poison 70) | 223 (151) | 270 (197) | 187 (75) |
+| heal / turn | 61 | 140 | 179 | 88 |
+| TP: mel / rng / poison | 4.6 / 2.8 / 0.3 | 1.0 / 3.7 / 1.3 | 0.5 / 4.7 / 1.7 | 1.7 / 4.6 / 0.2 |
+| TP: heal / buff / shield / summon | 0.8 / 3.0 / 2.6 / 0.0 | 2.6 / 2.2 / 3.0 / 0.5 | 2.8 / 2.0 / 2.4 / 0.4 | 1.1 / 3.3 / 3.0 / 0.0 |
+| shot distance | 2.7 | 4.9 | 5.5 | 4.7 |
+
+- 38 of 138 farmers kite in most of their fights; 9 of the top 10 do. The top 10 do not beat kiters: they draw 235 of
+  432. We lose 18 of 23 (in 19 turns, out-damaged 247 to 187, out-poisoned 143 to 75) — the gap is that we lose where
+  they draw.
+- We shoot from 2.7 cells on average (axe 4.3 TP a turn, the top 10 use the flame thrower at 4.9-5.5 and 3.4 TP), we
+  heal 0.8 TP a turn against 2.8, and we never summon (pepper 1.8 a fight for the top 10).
+- The 25 draws are 64-turn stalemates against healer bots: they heal 138 a turn, we 53. The top 10 draw these too.
+- 3 of the 100 fights logged one `1002` error of ours (90 came from the opponents); **2 were watchdog cuts**:
+  55106512 (turn 39, then 25 idle turns, a draw) and 55103781 (turn 63, idle on the last turn, a draw). The third,
+  55104475 (turn 21), was not a cut: the AI kept acting (42 actions) and won.
+
+Pepper: sides that cast one score **0.595 (n 2,707) against 0.469**, at equal strength and fight length, and strong
+farmers cast it on turns 1-2. Our pepper AI is implemented (`PEPPER` / `PEP_TURNS` / `PEP_NEAR` + `pepper_ai`, see
+above) and works on the server, but PEPPER stays off: old stats 54-1-9 vs the pool (0.906) and 11-5 vs the live
+build, on the night-2 template 8-8 against it and 0.775 vs the pool's 0.812 (1 more loss, 1 more draw, 0 cuts).
+
+Night-2 build (fetched 11:10 UTC, `get_13c.json`, state 2): life 3038 -> **2497**, STR 224 -> **389**, MAG 262 ->
+**399**, RES 307 -> **203**, same 25 chips. Fights halve in length. The live build on it: 0 cuts, 0 errors,
+25-15-0 = 0.812 vs the pool — rusher 8-0 (7.8 turns), kiter 8-0 (11.5), sniper 8-0 (12.8; it was 5-8 on the old
+stats), buffer 1-7, turtle 0-8 (the 64-turn draws survive).
+
+Rejected A/Bs (old build): `SELF_ANTIDOTE` + `ANTI_LAST` 3-13 in the mirror, neutral vs the bots; `POIS_K` 2.0 10-14
+in the mirror, no gain against the healers.
+
+### `ait_duel` HEAL_W 1.0 (uploaded 2026-11-30 12:28 UTC)
+
+The night-1 diagnosis (0.8 heal TP a turn against 2.8, out-healed 121 to 61) is `HEAL_W`, the switch that credits our
+own healing like the damage we deal (1.0 already validated on `ait_small` in round 6):
+
+| on `get_13c` | pool (buffer/turtle/kiter/sniper) | mirror vs the live build | heal life / turn |
+|---|---|---|---|
+| live (HEAL_W 0) | 0.765 (25-15-0 with rusher) | — | 86 |
+| HEAL_W 0.5 | 0.750 | 4-4 | |
+| HEAL_W 1.0 | 0.750 | **15-9** (24 fights) | 154 |
+
+Hard stats in the mirror arms: heal TP 0.57 -> 1.65 a turn, life healed 86 -> 154 a turn, shield TP 3.22 -> 2.19,
+buff TP unchanged (3.1 -> 3.4), kiter and sniper stay 8-0, buffer and turtle stay 0-16-0 draws, 0 cuts, 0 errors.
+Uploaded with `tools/equip_v11.py` (build 98677f09, `data/ait/port/v11_live_20261130_healw.min.py`, all 12 leeks
+read-back OK); det verify PASS solo_main 12/12 and ait_r5 1/1 against the builds they replace.
+
+### Poison vs direct damage: measured, not assumed (2026-11-30, night 2 eve)
+
+The night-1 gap looked like "we melee, they poison", so the question was whether to bias the engine toward poison.
+Two measurements settled it; nothing was uploaded for it.
+
+**1. Mechanics (generator source, `EffectDamage` / `EffectPoison`).**
+- direct: `(v1 + jet·v2)(1+STR/100)(1+power) − rel% − abs` — shieldable, reduced by resistance-cast shields.
+- poison: `(v1 + jet·v2)(1+MAG/100)(1+power)`, applied at the **start of the victim's turn** with `removeLife`,
+  i.e. **no shield term at all** (only INVINCIBLE zeroes it) and it kills before they can heal.
+- Per TP on the night-2 build (STR 389 x4.89, MAG 399 x4.99): flame thrower 6 TP = 183 direct + 269 poison over 2
+  ticks = ~75/TP; axe 6 TP = 323 direct = 54/TP; bazooka 11 TP = 557 = 51/TP; sword 45/TP; toxin 5 TP = 449 poison
+  over 3 ticks = 90/TP. Their remission heal is ~242 a cast (WIS 238) = 48 HP/TP, so the bar to beat is 48/TP:
+  the axe is at the bar (below it after one wall), the flame thrower is 1.55x it. Weapons have no use limit in this
+  kit (a night-1 fight shows 13 flame shots), the market's `max_uses` does not apply to the tournament template.
+
+**2. How much of the poison we cast actually lands** (`scratchpad/r13n1/poiscal*.py`, nominal from the 302 poison
+casts and the poison weapons, realized from the 110 ticks):
+
+| caster | fights | casts | nominal | landed | realized |
+|---|---|---|---|---|---|
+| top 10 | 1,024 | 40,013 | 10.2M | 8.6M | 84% |
+| rank 11-30 / 31-60 / rest | 2,040 / 3,012 / 7,721 | 58,590 / 76,368 / 37,125 | 13.8M / 19.4M / 8.9M | | 85% / 83% / 86% |
+| us, night 1 | 100 | 941 | 219k | 183k-200k | 91-100% |
+
+So poison is not being wasted (8-9% of the *chip* value is lost to recasting a live poison, 0% to antidote: the
+field's antidote casts almost never meet a live poison). The engine's credit (0.5 x `POIS_K` in `lasting`, 0.55 in
+`quick_value`) is conservative against an 85% realization — but raising it does not win:
+
+| `ait_duel` on `get_13c` | kiter | sniper | buffer | turtle | mean |
+|---|---|---|---|---|---|
+| HEAL_W 1.0 (live 98677f09) | 8-0 | 8-0 | 0-8 | 0-8 | 0.750 |
+| + POIS_K 1.5 | 8-0 | 7-1 | 0-8 | 0-8 | 0.719 |
+
+Reason: against the healers the fight is throughput-bound, not valuation-bound — poison 135 a tick against their 138
+of healing a turn is a 1:1 wash (that is why buffer/turtle draw 64 turns while the top 10 also draw them 235 of 432
+against kiters), and against the kiters we win anyway. The field's poison arrives as the *rider* on the flame
+thrower fired from 5.5 cells; ours is a symptom of the range gap, not of the credit.
+
+### Next lever: where the TP goes in a kiter fight (2026-11-30, before night 2)
+
+With poison ruled out as the lever (above), the night-1 numbers were re-cut per turn and per matchup:
+
+| our fights, night 1 | turns | turns with 0 damage | dmg/turn | TP/turn: buff / ctrl / shield / heal / poison / move |
+|---|---|---|---|---|
+| vs kiters (23) | 438 | 31% | 187 | 3.3 / 2.2 / 3.0 / 1.1 / 0.2 / 0.8 |
+| vs the rest (77) | 2,697 | 30% | 183 | 3.0 / 1.9 / 2.5 / 0.8 / 0.3 / 0.7 |
+| top 10 vs kiters (432) | | | 270 | 2.0 / 1.1 / 2.4 / 2.8 / 1.7 / 0.1 |
+
+We are not idle (31% of turns deal nothing, the top 10 sit at 47% of turns in *all* fights): we simply spend 5.5 TP
+a turn on self-buffs and denial where they spend 1.5, and that is exactly the damage gap — our flame thrower gets
+1.7 TP a turn against their 3.0, and their whole edge (247 against our 187) is poison 143 against 75. 18 TP is a hard
+budget: 3.3 buff + 3.0 shield + 2.2 ctrl + 1.1 heal leaves room for ~1.3 attacks a turn, theirs for ~2.
+
+Two candidate switches, both already in V11 and both validated on the small kit, both valuation-only (no rule):
+
+| `ait_duel` on `get_13c`, n=4 a side | kiter | sniper | buffer | turtle | mean |
+|---|---|---|---|---|---|
+| live 98677f09 (HEAL_W 1.0) | 8-0 | 8-0 | 0-8 | 0-8 | 0.750 (16-16-0) |
+| + `BUFF_SYNC` (buff only in a plan that strikes now, or as prep inside our strike reach) | 8-0 | 8-0 | 0-8 | 0-8 | 0.750 (16-16-0) |
+
+Identical, 0 cuts, 0 errors — and the local hard stat barely moves (buff TP 3.55 -> 3.18 in the kiter fights), because
+the pool's scripted bots do not punish the buff turns the way real kiters do. `BUFF_SYNC` is held: neutral locally,
+unmeasurable against the real matchups before the freeze, and night 2 is already carrying a bigger change (the respec
+plus HEAL_W).
+
+The loop from here: night 2 runs HEAL_W 1.0 (the one measured fix); its fights are re-cut with the same pipeline
+(`mine.py`, `ana2.py`, `poiscal*.py`) to see whether the heal gap closes (target: heal TP 0.8 -> 1.6, life healed 61
+-> 120), then the buff/ctrl/attack split is the next valuation to calibrate — the pool alone cannot rank it, the
+tournament night is the instrument.
+
+### A field-shaped opponent for the pool, and three valuation arms against it (2026-11-30 13:20-13:40 UTC)
+
+The scripted pool bots cannot rank the buff / control / attack split: our kiter bot is beaten 8-0 whatever the
+valuation, and buffer / turtle only ever draw. So `V10/ab/pool_bot.py` grew a `field` style built from the measured
+night-1 top-10 mix (heal below 70%, shield when the enemy can reach, fire from the farthest firing cell with the
+flame thrower first and toxin next, back off with the MP left). `pool.py --styles field`; it stalls our live build 64
+turns on its own (0 cuts), i.e. it reproduces the healer-kiter shape that beat us.
+
+Three valuation arms on `get_13c`, n=4 a side (8 fights each), all 0 cuts / 0 errors:
+
+| arm | W-D-L vs `field` | score | turns | note |
+|---|---|---|---|---|
+| live 98677f09 (HEAL_W 1.0) | 6-2-0 | 0.875 | 43.5 | |
+| + `BUFF_SYNC` | 4-4-0 | 0.750 | 54.4 | buff only in a plan that strikes now / prep within strike reach |
+| + `POIS_K` 1.5 | 2-6-0 | 0.625 | 57.4 | confirms the earlier kiter/sniper arm: more poison credit loses |
+| + `LEFTOVER_NET` (new switch) | 4-4-0 | 0.750 | 49.2 | greedy leftover spend priced by the damage that lands (shields off, poison unshielded); damage/turn 182 -> 208 |
+
+Read: the current value model is hard to beat on these levers — more poison credit makes us take poison chips instead
+of pressure, and gating buffs costs the prep turn. `LEFTOVER_NET` is the one with a real hard-stat shift (+14% damage
+a turn) but its W-D-L is inconclusive at n=8 (1.5 fights); it needs an interleaved n=12 round before any upload.
+Firing into an absolute shield is not waste either (it burns the shield), which is why the greedy order survives.
+Nothing uploaded; the `field` bot and the `LEFTOVER_NET` switch (ladder default off) are local and uncommitted.
+
+`LEFTOVER_NET` cost fix (after the arm above): `leftover_net` built a full `snapshot` of the target on every call, and
+was called in the sort key and again in an `any(...)` over all attacks for each candidate item, every pass. It now
+reads `relativeShield` / `absoluteShield` directly, memoises per (item, target, shield values) for the leftover call
+(a hit that burns an absolute shield changes the key), and computes the cheapest still-positive option once per
+pass. Same decisions, unit-checked; the arm above was run on the old version, so the n=12 round re-measures it.

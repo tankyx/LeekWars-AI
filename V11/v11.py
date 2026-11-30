@@ -5943,7 +5943,12 @@ PROFILES = {
     # duel: round 13's kit grew to 25 chips on 2026-11-30 and every warm turn then ran to the 0.85 stop (10.2M ops at
     # level 206): watchdog cuts in 13 of 16 fights vs buffer / turtle (one cut = AI off for the rest of the fight).
     # 0.50 (6.0M ops): cuts 2 / 16 vs buffer + turtle; 0.30 (3.6M): 0 / 16, same results (0-15-1, draws on heals)
-    'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {}, 'ait_duel': {'WARM_FRAC': 0.30},
+    # HEAL_W 1.0: round 13 night 1 (100 fights, 6,974 crawled) we healed 0.8 TP a turn against 2.6 for the top 10 and
+    # were out-healed 121 to 61 life a turn, while our buffs took 3.0 TP a turn. A/B on the night-2 template (13c,
+    # life 2497 / STR 389 / MAG 399): mirror vs the live build 15-9 over 24 fights, buffer + turtle unchanged
+    # (0-16-0 draws either way), kiter + sniper 8-0 both arms, 0 cuts 0 errors; HEAL_W 0.5 was 4-4. = ait_small's 1.0.
+    'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {},
+    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0},
     # small kits (our leek below SMALL_LVL; round 6 = level 10, 11 TP, 207 life): the value net (trained at level 300)
     # is blind to life there. = V10/ab/ait_r6kx.py: r6k (mk_r6: standoff breakers PASSIVE / PASS_PULL / FIRE_PULL,
     # the enemy reply may open with its protein, the reply weighs like our damage) + SHIELD_HOLD + BUFF_SYNC.
@@ -6152,7 +6157,7 @@ def bind_dispatch():
     over = over_cpu if (CPU_STOP and _tm is not None) else over_ops
     CHK_N = 1 if CPU_STOP else 7
     CHK_E = 0 if CPU_STOP else 3
-    SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())
+    SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if PEPPER else ())
 
 
 def apply_profile():
@@ -6474,6 +6479,37 @@ def plan_uses(plan):
 
 
 FIX_RECAST = False      # leftover TP: never recast a chip made only of non-stacking lasting effects (it replaces itself)
+LEFTOVER_NET = False    # leftover TP: price an attack by the damage that actually lands on the target (its live
+                        # relative / absolute shields taken off, poison not shielded) and spend in value-per-TP
+                        # order, skipping the items the shields would nullify (they still burn an absolute shield,
+                        # so this only reorders the greedy spend, it does not stop attacking)
+
+
+def leftover_net(it, ent, st, mg, memo=None):
+    """damage this item lands on `ent` now: direct minus its live shields, poison in full (the engine has no
+    shield term on poison). 0 for anything that is not damage. Reads the two shield fields directly (a snapshot
+    walks every effect) and memoises per (item, target, shields): a hit that burns an absolute shield changes the
+    key, so the value is recomputed then and only then."""
+    try:
+        rel = max(0.0, ent.relativeShield or 0) / 100.0
+        abst = max(0.0, ent.absoluteShield or 0)
+    except Exception:
+        rel = 0.0; abst = 0.0
+    key = (it.id, ent.id, rel, abst)
+    if memo is not None and key in memo:
+        return memo[key]
+    v = 0.0
+    for t, a, turns, nonstack, onc in it.fx:
+        if onc:
+            continue
+        if t == E_DAMAGE:
+            d = a * st
+            v += max(0.0, d - d * rel - abst)
+        elif t == E_POISON:
+            v += 0.7 * a * max(1, turns) * mg
+    if memo is not None:
+        memo[key] = v
+    return v
 
 
 def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
@@ -6487,6 +6523,9 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     targets = [enemy] + sorted([x for x in Fight.getAliveEnemies() if x.summoned and x.cell is not None],
                                key=lambda x: me().distance(x) or 99)
     attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si and not i.heals_target and not (COVID_HOLD and i.id in HOLD_IDS)], key=lambda i: -i.cost)
+    if LEFTOVER_NET:
+        st_ = 1 + max(0, m.strength or 0) / 100.0; mg_ = 1 + max(0, m.magic or 0) / 100.0; nm_ = {}
+        attacks = sorted(attacks, key=lambda i: -(leftover_net(i, enemy, st_, mg_, nm_) / max(1, i.cost)))
     for tgt_ent in targets:
         if not alive(tgt_ent):
             continue
@@ -6495,9 +6534,13 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
             if not alive(tgt_ent):
                 break
             done = False
+            if LEFTOVER_NET:            # once per pass, not per item: the cheapest option the shields leave positive
+                pos_ = min([o_.cost for o_ in attacks if leftover_net(o_, tgt_ent, st_, mg_, nm_) > 0] or [999])
             for it in attacks:
                 if it.cost > m.tp:
                     continue
+                if LEFTOVER_NET and pos_ <= m.tp and leftover_net(it, tgt_ent, st_, mg_, nm_) <= 0:
+                    continue                # the shields nullify this one: a positive option is still affordable
                 # range / launch line / LoS / self-hit first: a weapon switch costs 1 TP
                 if not usable_from(m.cell.id, ecell, [it]):
                     continue
@@ -6683,6 +6726,14 @@ SUM_PRE_CHIPS = ('lightning_bulb',)
 BULB_COLLAR = True      # collar (WIS) on our bulbs: only for healing bulbs
 SUMMON_BASE = ('fire_bulb', 'iced_bulb', 'rocky_bulb')
 SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())        # corn left out: a plant next to us walled us in on tight maps
+# chilli_pepper (round 13 kit, 10 TP, cd 8): a rooted 650-life summon (piquant 1-3 no LoS, capsaicin = blast around
+# itself + poison). Round 13 night 1 (2,043 fights): no pepper ever acted, yet sides that cast one scored higher at equal
+# strength and fight length (strong, 12-30 turns: 0.89 vs 0.83; 31-63: 0.75 vs 0.62); strong farmers cast it on turns
+# 1-2. PEPPER: summoned before the plan on turns <= PEP_TURNS, later with the TP the plan leaves; pepper_ai fires.
+PEPPER = False
+PEP_TURNS = 2
+PEP_NEAR = 0           # ... and before the plan whenever an enemy leek is within this many cells (0 = off): our pepper plays
+                       # right after us, before the enemy moves, so one dropped next to it fires (its AI runs on the server)
 
 
 def _atk_chips(m):
@@ -6762,6 +6813,43 @@ def bulb_ai():
             pass
 
 
+def pepper_ai():
+    """chilli_pepper turn (rooted): capsaicin (blast around itself) with an enemy leek within 3, then piquant (1-3,
+    no line of sight) on the nearest enemy, leeks before summons, while TP lasts."""
+    try:
+        m = me()
+        if m.cell is None:
+            return
+        foes = [e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0]
+        if not foes:
+            return
+        chips = my_chips()
+        cap = chips.get('capsaicin'); piq = chips.get('piquant')
+        near = [e for e in foes if dist(m.cell.id, e.cell.id) <= 3]
+        if cap is not None and any(not e.summoned for e in near):
+            try:
+                if (cap.currentCooldown or 0) == 0 and (me().tp or 0) >= (cap.cost or 99) and me().canUseChip(cap, me()):
+                    me().useChip(cap, me())
+            except Exception:
+                pass
+        if piq is not None:
+            for _ in range(4):
+                near = sorted([e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0
+                               and 1 <= dist(me().cell.id, e.cell.id) <= 3], key=lambda e: (bool(e.summoned), e.life or 0))
+                if not near or (me().tp or 0) < (piq.cost or 99):
+                    break
+                try:
+                    if not me().canUseChip(piq, near[0]) or not ok(me().useChip(piq, near[0])):
+                        break
+                except Exception:
+                    break
+    except Exception as ex:
+        try:
+            log('V10 pepper error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        except Exception:
+            pass
+
+
 def summon_phase(enemy):
     """Summon what is ready (the free cell nearest the enemy), then the summon-only buffs on our best attack bulb."""
     m = me(); trace = []
@@ -6784,7 +6872,7 @@ def summon_phase(enemy):
                     continue
                 cand.append((dist(c.id, ec), c.id, c))
         cand.sort(key=lambda t: (t[0], t[1]))
-        fn = plant_ai if n == 'corn' else bulb_ai
+        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else bulb_ai
         for _, _, c in cand[:14]:
             try:
                 if not m.canUseChipOnCell(ch, c):
@@ -6820,16 +6908,19 @@ def summon_phase(enemy):
 
 def summon_pre(enemy):
     """SUM_PRE: an attack bulb that is ready is summoned before the plan (it costs most of our TP)."""
-    if not SUM_PRE or enemy is None:
+    pep = PEPPER and (Fight.turn <= PEP_TURNS or (PEP_NEAR > 0 and enemy is not None and enemy.cell is not None
+                                                  and me().cell is not None and dist(me().cell.id, enemy.cell.id) <= PEP_NEAR))
+    if not (SUM_PRE or pep) or enemy is None:
         return ''
     try:
         m = me(); chips = my_chips()
-        ready = [n for n in SUM_PRE_CHIPS if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
+        pre = (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if pep else ())
+        ready = [n for n in pre if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
                  and (chips[n].cost or 99) <= (m.tp or 0)]
         if not ready or m.cell is None:
             return ''
         foes = [e for e in Fight.getAliveEnemies() if not e.summoned and e.cell is not None and (e.life or 0) > 0]
-        if not foes or min(dist(m.cell.id, e.cell.id) for e in foes) > SUM_PRE_D:
+        if not foes or (ready != ['chilli_pepper'] and min(dist(m.cell.id, e.cell.id) for e in foes) > SUM_PRE_D):
             return ''
         s = summon_phase(enemy)
         return (' | presum: ' + s) if s else ''
@@ -7488,7 +7579,7 @@ def turn():
             if sup_pre:
                 _GEO.clear(); _GEO_E.clear()
                 ALLY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in mine if x.id != me().id and x.cell is not None]
-        if SUM_PRE and not boss:
+        if (SUM_PRE or PEPPER) and not boss:
             _sp = summon_pre(enemy)
             if _sp:
                 sup_pre += _sp

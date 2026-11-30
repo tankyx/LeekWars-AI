@@ -7,6 +7,9 @@ P = {}
 # sniper  parks after turn 2; shields when the enemy can reach it, fires whatever reaches from its cell
 # kiter   fires from the reachable firing cell farthest from the enemy, then backs away with the MP left
 # turtle  heals below 75%, shields when threatened, then attacks like the rusher
+# field   the round 13 night-1 FIELD profile (measured on the 432 top-10 vs kiter fights): heal (remission)
+#         below 70%, shield when the enemy can reach, fire from the farthest firing cell (flame thrower
+#         first, then toxin), back off with the MP left. For A/Bs the scripted kiter cannot rank.
 # clone   a real opponent's habits (P, from its fights: tools/ait/clone_prof.py): heal threshold, when it shields,
 #         protein only right before a strike or on cooldown, whether it fires into a shield unbuffed, range, kite, item mix
 DMG = {1, 13}                                         # damage, poison
@@ -15,6 +18,8 @@ HEAL = {2, 12}
 SHIELD = {5, 6, 20, 37, 54}
 BUFF = {3, 4, 7, 8, 21, 22, 31, 32, 38, 39, 40, 41, 42, 44, 52}
 MOVE = {10, 11, 14, 46, 51, 53}
+FIELD_MIX = {'flame_thrower': 10, 'toxin': 5, 'capsaicin': 4, 'bazooka': 3, 'meteorite': 2, 'axe': 1,
+             'sword': .5, 'punishment': .5, 'tranquilizer': .2, 'soporific': .2}
 
 
 class It:
@@ -185,6 +190,26 @@ def turn():
         if (m.life or 0) < (m.maxLife or 1) * 0.6:
             cast_self(m, ks, HEAL)
         cast_self(m, ks, SHIELD)
+        return
+    if STYLE == 'field':
+        # measured top-10 mix vs kiters (TP/turn): flame 3.0, heal 2.8, shield 2.4, poison 1.7, buff 2.0
+        if Fight.turn <= 2:
+            cast_self(m, ks, BUFF)
+        if (m.life or 0) < (m.maxLife or 1) * 0.70:
+            cast_self(m, ks, HEAL)
+        if d <= thr:
+            cast_self(m, ks, SHIELD)
+        if fc:
+            go(m, max(fc, key=lambda c: (dist(Cell.get(c), t.cell), -rc[c])))
+            fire_all(m, t, ks, FIELD_MIX)
+            try:
+                m.moveAwayFrom(t)
+            except Exception:
+                pass
+            return
+        if d > thr + 2:
+            best = min(rc, key=lambda c: abs(dist(Cell.get(c), t.cell) - (thr + 1)))
+            go(m, best)
         return
     if STYLE == 'kiter':
         if fc:

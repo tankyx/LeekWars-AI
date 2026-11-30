@@ -217,6 +217,37 @@ def plan_uses(plan):
 
 
 FIX_RECAST = False      # leftover TP: never recast a chip made only of non-stacking lasting effects (it replaces itself)
+LEFTOVER_NET = False    # leftover TP: price an attack by the damage that actually lands on the target (its live
+                        # relative / absolute shields taken off, poison not shielded) and spend in value-per-TP
+                        # order, skipping the items the shields would nullify (they still burn an absolute shield,
+                        # so this only reorders the greedy spend, it does not stop attacking)
+
+
+def leftover_net(it, ent, st, mg, memo=None):
+    """damage this item lands on `ent` now: direct minus its live shields, poison in full (the engine has no
+    shield term on poison). 0 for anything that is not damage. Reads the two shield fields directly (a snapshot
+    walks every effect) and memoises per (item, target, shields): a hit that burns an absolute shield changes the
+    key, so the value is recomputed then and only then."""
+    try:
+        rel = max(0.0, ent.relativeShield or 0) / 100.0
+        abst = max(0.0, ent.absoluteShield or 0)
+    except Exception:
+        rel = 0.0; abst = 0.0
+    key = (it.id, ent.id, rel, abst)
+    if memo is not None and key in memo:
+        return memo[key]
+    v = 0.0
+    for t, a, turns, nonstack, onc in it.fx:
+        if onc:
+            continue
+        if t == E_DAMAGE:
+            d = a * st
+            v += max(0.0, d - d * rel - abst)
+        elif t == E_POISON:
+            v += 0.7 * a * max(1, turns) * mg
+    if memo is not None:
+        memo[key] = v
+    return v
 
 
 def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
@@ -230,6 +261,9 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     targets = [enemy] + sorted([x for x in Fight.getAliveEnemies() if x.summoned and x.cell is not None],
                                key=lambda x: me().distance(x) or 99)
     attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si and not i.heals_target and not (COVID_HOLD and i.id in HOLD_IDS)], key=lambda i: -i.cost)
+    if LEFTOVER_NET:
+        st_ = 1 + max(0, m.strength or 0) / 100.0; mg_ = 1 + max(0, m.magic or 0) / 100.0; nm_ = {}
+        attacks = sorted(attacks, key=lambda i: -(leftover_net(i, enemy, st_, mg_, nm_) / max(1, i.cost)))
     for tgt_ent in targets:
         if not alive(tgt_ent):
             continue
@@ -238,9 +272,13 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
             if not alive(tgt_ent):
                 break
             done = False
+            if LEFTOVER_NET:            # once per pass, not per item: the cheapest option the shields leave positive
+                pos_ = min([o_.cost for o_ in attacks if leftover_net(o_, tgt_ent, st_, mg_, nm_) > 0] or [999])
             for it in attacks:
                 if it.cost > m.tp:
                     continue
+                if LEFTOVER_NET and pos_ <= m.tp and leftover_net(it, tgt_ent, st_, mg_, nm_) <= 0:
+                    continue                # the shields nullify this one: a positive option is still affordable
                 # range / launch line / LoS / self-hit first: a weapon switch costs 1 TP
                 if not usable_from(m.cell.id, ecell, [it]):
                     continue

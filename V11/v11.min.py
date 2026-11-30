@@ -4872,7 +4872,8 @@ PROFILES = {
             'SELF_ORDER': True, 'SUMMONS': True, 'SUMMON_W': True, 'SUM_PRE': True, 'SUM_PRE_D': 14,
             'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 0, 'TUR_LATE': 20,
             'TUR_NEAR': True, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
-    'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {}, 'ait_duel': {'WARM_FRAC': 0.30},
+    'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {},
+    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0},
     'ait_small': {'PASSIVE': True, 'PASSIVE_N': 3, 'PASS_PULL': 0.03, 'INERT_N': 3, 'FIRE_PULL': 0.03, 'FIRE_IDLE': 8,
                   'REPLY_BUFF': True, 'EXCH_W': 1.0, 'SHIELD_HOLD': True, 'SHIELD_HOLD_W': 0.1, 'BUFF_SYNC': True,
                   'HEAL_W': 1.0},
@@ -5046,7 +5047,7 @@ def bind_dispatch():
     over = over_cpu if (CPU_STOP and _tm is not None) else over_ops
     CHK_N = 1 if CPU_STOP else 7
     CHK_E = 0 if CPU_STOP else 3
-    SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())
+    SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if PEPPER else ())
 def apply_profile():
     pass
     if PROF['set']:
@@ -5309,6 +5310,29 @@ def plan_uses(plan):
             used[st[1].id] = used.get(st[1].id, 0) + 1
     return used
 FIX_RECAST = False
+LEFTOVER_NET = False
+def leftover_net(it, ent, st, mg, memo=None):
+    pass
+    try:
+        rel = max(0.0, ent.relativeShield or 0) / 100.0
+        abst = max(0.0, ent.absoluteShield or 0)
+    except Exception:
+        rel = 0.0; abst = 0.0
+    key = (it.id, ent.id, rel, abst)
+    if memo is not None and key in memo:
+        return memo[key]
+    v = 0.0
+    for t, a, turns, nonstack, onc in it.fx:
+        if onc:
+            continue
+        if t == E_DAMAGE:
+            d = a * st
+            v += max(0.0, d - d * rel - abst)
+        elif t == E_POISON:
+            v += 0.7 * a * max(1, turns) * mg
+    if memo is not None:
+        memo[key] = v
+    return v
 def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     pass
     m = me(); trace = []
@@ -5318,6 +5342,9 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     targets = [enemy] + sorted([x for x in Fight.getAliveEnemies() if x.summoned and x.cell is not None],
                                key=lambda x: me().distance(x) or 99)
     attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si and not i.heals_target and not (COVID_HOLD and i.id in HOLD_IDS)], key=lambda i: -i.cost)
+    if LEFTOVER_NET:
+        st_ = 1 + max(0, m.strength or 0) / 100.0; mg_ = 1 + max(0, m.magic or 0) / 100.0; nm_ = {}
+        attacks = sorted(attacks, key=lambda i: -(leftover_net(i, enemy, st_, mg_, nm_) / max(1, i.cost)))
     for tgt_ent in targets:
         if not alive(tgt_ent):
             continue
@@ -5326,8 +5353,12 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
             if not alive(tgt_ent):
                 break
             done = False
+            if LEFTOVER_NET:
+                pos_ = min([o_.cost for o_ in attacks if leftover_net(o_, tgt_ent, st_, mg_, nm_) > 0] or [999])
             for it in attacks:
                 if it.cost > m.tp:
+                    continue
+                if LEFTOVER_NET and pos_ <= m.tp and leftover_net(it, tgt_ent, st_, mg_, nm_) <= 0:
                     continue
                 if not usable_from(m.cell.id, ecell, [it]):
                     continue
@@ -5497,6 +5528,9 @@ SUM_PRE_CHIPS = ('lightning_bulb',)
 BULB_COLLAR = True
 SUMMON_BASE = ('fire_bulb', 'iced_bulb', 'rocky_bulb')
 SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())
+PEPPER = False
+PEP_TURNS = 2
+PEP_NEAR = 0
 def _atk_chips(m):
     out = []
     for c in sorted(m.chips or [], key=lambda c: -(c.cost or 0)):
@@ -5567,6 +5601,40 @@ def bulb_ai():
             log('V10 bulb error ' + type(ex).__name__ + ': ' + str(ex)[:200])
         except Exception:
             pass
+def pepper_ai():
+    pass
+    try:
+        m = me()
+        if m.cell is None:
+            return
+        foes = [e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0]
+        if not foes:
+            return
+        chips = my_chips()
+        cap = chips.get('capsaicin'); piq = chips.get('piquant')
+        near = [e for e in foes if dist(m.cell.id, e.cell.id) <= 3]
+        if cap is not None and any(not e.summoned for e in near):
+            try:
+                if (cap.currentCooldown or 0) == 0 and (me().tp or 0) >= (cap.cost or 99) and me().canUseChip(cap, me()):
+                    me().useChip(cap, me())
+            except Exception:
+                pass
+        if piq is not None:
+            for _ in range(4):
+                near = sorted([e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0
+                               and 1 <= dist(me().cell.id, e.cell.id) <= 3], key=lambda e: (bool(e.summoned), e.life or 0))
+                if not near or (me().tp or 0) < (piq.cost or 99):
+                    break
+                try:
+                    if not me().canUseChip(piq, near[0]) or not ok(me().useChip(piq, near[0])):
+                        break
+                except Exception:
+                    break
+    except Exception as ex:
+        try:
+            log('V10 pepper error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        except Exception:
+            pass
 def summon_phase(enemy):
     pass
     m = me(); trace = []
@@ -5589,7 +5657,7 @@ def summon_phase(enemy):
                     continue
                 cand.append((dist(c.id, ec), c.id, c))
         cand.sort(key=lambda t: (t[0], t[1]))
-        fn = plant_ai if n == 'corn' else bulb_ai
+        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else bulb_ai
         for _, _, c in cand[:14]:
             try:
                 if not m.canUseChipOnCell(ch, c):
@@ -5623,16 +5691,19 @@ def summon_phase(enemy):
     return ' '.join(trace)
 def summon_pre(enemy):
     pass
-    if not SUM_PRE or enemy is None:
+    pep = PEPPER and (Fight.turn <= PEP_TURNS or (PEP_NEAR > 0 and enemy is not None and enemy.cell is not None
+                                                  and me().cell is not None and dist(me().cell.id, enemy.cell.id) <= PEP_NEAR))
+    if not (SUM_PRE or pep) or enemy is None:
         return ''
     try:
         m = me(); chips = my_chips()
-        ready = [n for n in SUM_PRE_CHIPS if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
+        pre = (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if pep else ())
+        ready = [n for n in pre if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
                  and (chips[n].cost or 99) <= (m.tp or 0)]
         if not ready or m.cell is None:
             return ''
         foes = [e for e in Fight.getAliveEnemies() if not e.summoned and e.cell is not None and (e.life or 0) > 0]
-        if not foes or min(dist(m.cell.id, e.cell.id) for e in foes) > SUM_PRE_D:
+        if not foes or (ready != ['chilli_pepper'] and min(dist(m.cell.id, e.cell.id) for e in foes) > SUM_PRE_D):
             return ''
         s = summon_phase(enemy)
         return (' | presum: ' + s) if s else ''
@@ -6209,7 +6280,7 @@ def turn():
             if sup_pre:
                 _GEO.clear(); _GEO_E.clear()
                 ALLY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in mine if x.id != me().id and x.cell is not None]
-        if SUM_PRE and not boss:
+        if (SUM_PRE or PEPPER) and not boss:
             _sp = summon_pre(enemy)
             if _sp:
                 sup_pre += _sp

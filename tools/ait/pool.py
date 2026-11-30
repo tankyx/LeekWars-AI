@@ -20,7 +20,7 @@ appends one JSON line to data/ait/pool/results.jsonl.
 import argparse, json, os, re, subprocess, sys, time, collections, threading
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.dirname(HERE))
-STYLES = ['idle', 'buffer', 'rusher', 'sniper', 'kiter', 'turtle']
+STYLES = ['idle', 'buffer', 'rusher', 'sniper', 'kiter', 'turtle', 'field']
 OUT = os.path.join(ROOT, 'data', 'ait', 'pool')
 
 
