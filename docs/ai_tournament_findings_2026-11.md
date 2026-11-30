@@ -344,7 +344,7 @@ miss: buff + heal + attack turns now under-predicted (37 vs 57): the forced shie
 (helmet and protein share cooldown 3, it alternates). Reading: on this kit the reply's accuracy is not what loses
 fights; the autopsy gaps are our own play (9.3 vs 5.7-6.2 damage per attack TP, heals 91 vs 29 a fight).
 
-### Heal credit (V11 HEAL_W, 2026-11-29, A/B running)
+### Heal credit (V11 HEAL_W, 2026-11-29, adopted in ait_small, live)
 
 Our heals on the same 240 control fights (v11t), by life missing at the start of the turn, bandage cast rate:
 
@@ -358,7 +358,54 @@ Our heals on the same 240 control fights (v11t), by life missing at the start of
 Healed per fight: us 19, enemies 106. Bandage = 2 TP for ~33 HP (wisdom 28), ~16 HP per TP; our attacks ~6 damage per
 TP. In score_end, damage dealt gets `k_aggr x dealt / their max` on top of the leaf; a heal had only the leaf, and the
 level-300 value net barely sees life at level 10. `HEAL_W` (default 0) adds `k_aggr x HEAL_W x healed / our max`.
-A/B v11t (0) vs v11h (1.0), same protocol as above: running at the time of writing (`data/ait/pool/ab7_*.txt`).
+A/B v11t (0) vs v11h (1.0), same protocol as above (`data/ait/pool/ab7_*.txt`, 240 fights an arm): v11h 0.675
+(162-0-78, rounds 0.662 / 0.713 / 0.650) vs v11t 0.646 (155-0-85, 0.637 / 0.688 / 0.613), ahead in every round. Heals
+per fight 19 -> 37; bandage at 80+ missing 15% -> ~33%. `HEAL_W: 1.0` is in `ait_small` and live on v11.py since
+2026-11-29 (build 6eeda110; ladder det replay identical, solo_main 12/12).
+
+## Round 13: 1 v 1, level 206 (template `data/ait/get_13.json`, night 1 on 2026-11-30 09:00 UTC)
+
+Life 3038, 18 TP, 7 MP, STR 224 / MAG 262 / WIS 238 / RES 307 / SCI 40; fortress, shield, solidification,
+ball_and_chain, boxing_glove, serum, toxin, wizardry, tranquilizer, crushing; weapons 109 / 46 / 184 / 277. V11 detects
+`ait+ait_duel` (43 switches); `ait_small` does not apply (level >= 100).
+
+Baseline, live build v11u, 4 fights a side: idle / rusher / sniper / kiter 1.00, buffer 0.94, turtle 0.62, r6base
+0.81; bots mean 0.927 (53-2-9). Turn 1 casts solidification + shield + fortress at distance 11 with a predicted reply
+of 0, so shields expire before contact.
+
+| A/B (3 rounds x 7 opponents x 4 a side, 168 fights an arm) | Variant | Live (v11u) | Head to head (8 a side) |
+|---|---|---|---|
+| `SHIELD_HOLD` on (no shield when the predicted reply is 0) | 0.848 (141-3-24) | 0.848 (138-9-21) | 2-1-13, 0.16 |
+| Ladder profile (`FORCE_PROFILE='main'`) | 0.818 (136-3-29) | 0.848 (140-5-23) | 7-1-8, 0.47 |
+
+- `SHIELD_HOLD`: tied on the pool (better vs turtle 0.75 vs 0.58, worse vs r6base 0.38 vs 0.60) but lost the head to
+  head badly. Not adopted.
+- Ladder profile: behind in all three rounds (0.848 / 0.821 / 0.786 vs 0.866 / 0.857 / 0.821), even head to head
+  (the baseline's 5-3 for the ladder profile was noise). The tournament profile stays.
+- No own errors or cuts in either arm; all cuts logged were the opponent's.
+
+### Kit change on 2026-11-30 (25 chips): watchdog cuts, `ait_duel` WARM_FRAC 0.30 (live 08:42 UTC)
+
+The round 13 template was changed before night 1: 25 chips instead of 10 (crushing out; punishment, armoring, armor,
+wall, meteorite, teleportation, prism, knowledge, grapple, inversion, antidote, soporific, winged boots, chilli
+pepper, remission, adrenaline in). Saved as `data/ait/get_13b.json` (the old kit stays in `get_13.json`); the tables
+above are on the old kit.
+
+With 25 chips every warm turn ran to the `ait` stop (WARM_FRAC 0.85 = 10.2M ops at level 206) and long fights hit the
+server watchdog: one cut and the AI is off for the rest of the fight.
+
+| `ait_duel` WARM_FRAC | Fights with our cut | buffer | turtle | rusher / kiter | Head to head |
+|---|---|---|---|---|---|
+| 0.85 (live before) | 13 / 14 | 0-8-0 | 0-2-4 (6) | 8-0 / 7-1 | |
+| 0.50 (6.0M) | 2 / 16 | 0-8-0 | 0-7-1 | | |
+| 0.30 (3.6M) | 0 / 40 | 0-8-0 | 0-7-1 | 8-0 / 8-0 | 4-0-4 vs 0.50 |
+
+0.30 uploaded (owner "Automatically upload"): build f048fa77, `data/ait/port/v11_live_20261130_wf30.min.py`; det PASS
+solo_main 12/12 and ait_r5 1/1. The verify reference for ait_r5 must be `V10/ab/ait_r5c.py`: the harness forces the
+profile on the candidate only, so a V11 reference plays the ladder profile.
+
+Still open: buffer and turtle are 64-turn draws on the new kit; the bots out-heal our damage (buffer heals ~15,000 a
+fight with remission, armoring and serum).
 
 ## Open
 

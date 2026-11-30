@@ -5940,7 +5940,10 @@ PROFILES = {
             'TUR_NEAR': True, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
     # per tournament shape, on top of 'ait' (empty = 'ait' as is): squad = 4 v 4 one AI per side (round 5),
     # ffa = free-for-all (round 3), team_turret = 6 v 6 with turrets (round 4), team_mixed = 8 v 8, duel = 1 v 1
-    'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {}, 'ait_duel': {},
+    # duel: round 13's kit grew to 25 chips on 2026-11-30 and every warm turn then ran to the 0.85 stop (10.2M ops at
+    # level 206): watchdog cuts in 13 of 16 fights vs buffer / turtle (one cut = AI off for the rest of the fight).
+    # 0.50 (6.0M ops): cuts 2 / 16 vs buffer + turtle; 0.30 (3.6M): 0 / 16, same results (0-15-1, draws on heals)
+    'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {}, 'ait_duel': {'WARM_FRAC': 0.30},
     # small kits (our leek below SMALL_LVL; round 6 = level 10, 11 TP, 207 life): the value net (trained at level 300)
     # is blind to life there. = V10/ab/ait_r6kx.py: r6k (mk_r6: standoff breakers PASSIVE / PASS_PULL / FIRE_PULL,
     # the enemy reply may open with its protein, the reply weighs like our damage) + SHIELD_HOLD + BUFF_SYNC.
