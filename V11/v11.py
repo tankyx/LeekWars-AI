@@ -786,7 +786,9 @@ _PL = {}       # (from, to) -> Field.pathLength; cleared every turn (entities bl
 def cxy(c):
     xy = _XY.get(c)
     if xy is None:
-        cell = Cell.get(c)
+        cell = Cell.get(c) if c is not None else None
+        if cell is None:
+            return (999, 999)      # no such cell (a dead / removed entity's position): out of every reach, not cached
         xy = (cell.x, cell.y)
         _XY[c] = xy
     return xy
@@ -1222,6 +1224,20 @@ COVID_HOLD = False       # their antidote ready: long-cooldown poison chips wait
 HOLD_CD = 5              # ... poison chips with at least this cooldown
 ANTI_OBS = {'eid': None, 'uses': 0, 'skips': 0, 'ready': False}     # does the focus spend its antidote?
 HOLD_IDS = []            # this turn: the poison chips held back
+
+
+ANTI_Q = 700.0    # field prior: P(cleanse | antidote ready, q poison queued) = q / (q + ANTI_Q); round 13 night 3,
+                  # 413k turn starts: 14% / 19% / 32% / 37% / 45% at 1-150 / -300 / -500 / -800 / 800+ (top 20: 14 / 23 /
+                  # 46 / 56 / 69%) - the old rule cleansed at 250 every time, writing off every poison plan
+ANTI_N0 = 2.0     # pseudo-observations of the prior against this enemy's own casts / skips
+
+
+def anti_p(q, B=None):
+    p = q / (q + ANTI_Q)
+    o = ANTI_OBS
+    if B is not None and o['eid'] == B.get('id') and (o['uses'] + o['skips']) > 0:
+        p = (ANTI_N0 * p + o['uses']) / (ANTI_N0 + o['uses'] + o['skips'])
+    return p
 
 
 def anti_watch(B):
@@ -1701,6 +1717,7 @@ class Ctx:
         self.tele_next = []    # (range, cost) of jump / teleport ready next turn (set by choose_plan)
         self.last_reply = 0.0
         self.others = []       # (snapshot, offensive items) of the non-focus enemy leeks
+        self.allies = []       # snapshots of our living ally leeks (the judge's team)
         self.oth = {}          # (enemy index, distance, our abs, our rel) -> threat
         self.oth_dm = {}       # (enemy index, our abs, our rel) -> {item id: damage on us}
         self.best_atk: tuple = (-1.0, 0.0, '')   # best plan that deals damage: (value, dealt, desc)
@@ -2165,13 +2182,19 @@ def enemy_reply(cx, A1, B1, our_cell):
         b['life'] -= dmg; b['max'] -= dmg * 0.10; b['burn'] += dmg * 0.10
     if b['life'] <= 0:
         return a, b, b['cell']
-    # antidote: clears every poison on them (+ its heal) when enough is queued
+    # antidote: an enemy with one ready cleanses with probability anti_p (the field's habit for this much queued
+    # poison, then this enemy's own casts / skips): sure (>= 0.5) -> it casts (poison gone, its TP spent), else the
+    # queued poison is kept at its expected share
     anti_cost = 0
-    if cx.b_antidote and b['pf'] >= ANTIDOTE_TRIGGER:
-        it = cx.b_antidote[0]
-        apply_item(it, b, b, {'tp': 0, 'mp': 0})
-        b['groups']['poison'] = 0.0; b['pf'] = 0.0; b['cov'] = None
-        anti_cost = it.cost
+    if cx.b_antidote and b['pf'] > 0:
+        pa = anti_p(b['pf'], B0)
+        if pa >= 0.5:
+            it = cx.b_antidote[0]
+            apply_item(it, b, b, {'tp': 0, 'mp': 0})
+            b['groups']['poison'] = 0.0; b['pf'] = 0.0; b['cov'] = None
+            anti_cost = it.cost
+        elif pa > 0:
+            b['groups']['poison'] *= 1.0 - pa; b['pf'] *= 1.0 - pa
     d_tp = b['groups']['shk_tp'] - B0['groups']['shk_tp']
     d_mp = b['groups']['shk_mp'] - B0['groups']['shk_mp']
     d_str = b['groups']['shk_str'] - B0['groups']['shk_str']
@@ -2343,6 +2366,22 @@ def leaf(cx, A1, B1, our_cell, turn, sig, real=None):
     return r[0]
 
 
+# ---- the judge: one position value for every fight ------------------------------------------------------------
+def judge(cx, a, b):
+    """The position from our side (a = us, b = the focus, after the plies): the life lead, queued poison counted as
+    life already lost, over the larger max life - our team against theirs in team fights, against the strongest rival
+    in a free-for-all. Round 13 phase 0 and the ladder (tools/race/judge_offline.py): this ranks outcomes at least as
+    well as every alternative tried (value model, races of 1-30 rounds), and needs no profile or switch."""
+    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0))
+    if FFA_N[0] > 1:
+        rival = max([lv(b)] + [lv(O) for O, _ in cx.others])
+        mx = max([a['max'], b['max']] + [O['max'] for O, _ in cx.others])
+        return 0.5 + 0.5 * (lv(a) - rival) / max(1.0, mx)
+    us = lv(a) + sum(lv(S) for S in cx.allies); them = lv(b) + sum(lv(O) for O, _ in cx.others)
+    mu = a['max'] + sum(S['max'] for S in cx.allies); mt = b['max'] + sum(O['max'] for O, _ in cx.others)
+    return 0.5 + 0.5 * (us - them) / max(1.0, mu, mt)
+
+
 def _leaf(cx, A1, B1, our_cell, turn, real=None):
     """Ply 2: enemy reply; ply 3: our follow-up attack; value at the start of
     the enemy's next turn (1 - their P(win))."""
@@ -2374,7 +2413,7 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
     d0 = dist(our_cell, ec)
     los0 = geo(our_cell, ec)[1]
     # after the enemy's reply it is OUR turn: score from our side as the actor
-    v_no = value(features(turn + 1, d0, los0, a, b), key=('o', d0, los0))
+    v_no = judge(cx, a, b)
     # chase mode: the enemy is within our one-turn damage -> the follow-up
     # counts fully and a follow-up kill is (nearly) a win
     chase = b['life'] <= cx.kill_dmg
@@ -2393,9 +2432,7 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
         # outside chase mode a follow-up "kill" is optimistic: clamp at 1 HP
         if b2['life'] <= 0:
             b2['life'] = 1.0
-        v_f = 1.0 - value(features(turn + 1, d, los, b2, a2), key=('f', d, los))
-    if FFA_N[0] > 1:
-        return FFA_W[0] * (w * v_f + (1.0 - w) * v_no) + (1.0 - FFA_W[0]) * ffa_self(a, b, turn, d0, los0, ('o', d0, los0))
+        v_f = judge(cx, a2, b2)
     return w * v_f + (1.0 - w) * v_no
 
 
@@ -2670,6 +2707,12 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     cx = Ctx(A, B)
     cx.others = [(O, [it for it in O['items'] if it.offensive and not it.special and it.current_cooldown() <= 1])
                  for O in (others or [])]
+    cx.allies = []
+    try:
+        al = [e for e in Fight.getAliveAllies() if not e.summoned and e.cell is not None and e.id != me().id]
+        cx.allies = [snapshot(e, al) for e in al]
+    except Exception as ex:
+        log('V10 judge allies error %s' % ex)
     global LAST_CX
     LAST_CX = cx
     # superinfection only ever fires as the finale of a nuke combo (below), never as filler
@@ -5948,7 +5991,9 @@ PROFILES = {
     # life 2497 / STR 389 / MAG 399): mirror vs the live build 15-9 over 24 fights, buffer + turtle unchanged
     # (0-16-0 draws either way), kiter + sniper 8-0 both arms, 0 cuts 0 errors; HEAL_W 0.5 was 4-4. = ait_small's 1.0.
     'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {},
-    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0},
+    # LEFTOVER_NET (2026-11-30, night-2 template 13c, n=4 x 3 interleaved rounds): field bot 7-17-0 vs live 3-21-0,
+    # kiter + sniper 24-0 / 24-0 (live 47-0-1), head-to-head vs live 10-6, 0 cuts 0 errors. BUFF_SYNC 6-17-1 / 8-8: held
+    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0, 'LEFTOVER_NET': True},
     # small kits (our leek below SMALL_LVL; round 6 = level 10, 11 TP, 207 life): the value net (trained at level 300)
     # is blind to life there. = V10/ab/ait_r6kx.py: r6k (mk_r6: standoff breakers PASSIVE / PASS_PULL / FIRE_PULL,
     # the enemy reply may open with its protein, the reply weighs like our damage) + SHIELD_HOLD + BUFF_SYNC.
@@ -7497,9 +7542,9 @@ FFA_W = [1.0]          # this turn: weight of the duel value
 
 
 def ffa_self(a, b, turn, d, los, key=None):
-    """Our own state as a value: the duel model against `b` put back at full life."""
-    bu = copy_side(b); bu['life'] = bu['max']
-    return value(features(turn + 1, d, los, a, bu), key=key)
+    """Our own state as a value: the judge against `b` put back at full life (the next opponent)."""
+    bu = copy_side(b); bu['life'] = bu['max']; bu['pf'] = 0.0
+    return judge(LAST_CX, a, bu)
 
 
 def ffa_kill(cx, A1, e, t):

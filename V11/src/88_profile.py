@@ -39,7 +39,9 @@ PROFILES = {
     # life 2497 / STR 389 / MAG 399): mirror vs the live build 15-9 over 24 fights, buffer + turtle unchanged
     # (0-16-0 draws either way), kiter + sniper 8-0 both arms, 0 cuts 0 errors; HEAL_W 0.5 was 4-4. = ait_small's 1.0.
     'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {},
-    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0},
+    # LEFTOVER_NET (2026-11-30, night-2 template 13c, n=4 x 3 interleaved rounds): field bot 7-17-0 vs live 3-21-0,
+    # kiter + sniper 24-0 / 24-0 (live 47-0-1), head-to-head vs live 10-6, 0 cuts 0 errors. BUFF_SYNC 6-17-1 / 8-8: held
+    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0, 'LEFTOVER_NET': True},
     # small kits (our leek below SMALL_LVL; round 6 = level 10, 11 TP, 207 life): the value net (trained at level 300)
     # is blind to life there. = V10/ab/ait_r6kx.py: r6k (mk_r6: standoff breakers PASSIVE / PASS_PULL / FIRE_PULL,
     # the enemy reply may open with its protein, the reply weighs like our damage) + SHIELD_HOLD + BUFF_SYNC.

@@ -594,7 +594,9 @@ _PL = {}
 def cxy(c):
     xy = _XY.get(c)
     if xy is None:
-        cell = Cell.get(c)
+        cell = Cell.get(c) if c is not None else None
+        if cell is None:
+            return (999, 999)
         xy = (cell.x, cell.y)
         _XY[c] = xy
     return xy
@@ -942,6 +944,14 @@ COVID_HOLD = False
 HOLD_CD = 5
 ANTI_OBS = {'eid': None, 'uses': 0, 'skips': 0, 'ready': False}
 HOLD_IDS = []
+ANTI_Q = 700.0
+ANTI_N0 = 2.0
+def anti_p(q, B=None):
+    p = q / (q + ANTI_Q)
+    o = ANTI_OBS
+    if B is not None and o['eid'] == B.get('id') and (o['uses'] + o['skips']) > 0:
+        p = (ANTI_N0 * p + o['uses']) / (ANTI_N0 + o['uses'] + o['skips'])
+    return p
 def anti_watch(B):
     pass
     o = ANTI_OBS
@@ -1290,6 +1300,7 @@ class Ctx:
         self.tele_next = []
         self.last_reply = 0.0
         self.others = []
+        self.allies = []
         self.oth = {}
         self.oth_dm = {}
         self.best_atk: tuple = (-1.0, 0.0, '')
@@ -1686,11 +1697,15 @@ def enemy_reply(cx, A1, B1, our_cell):
     if b['life'] <= 0:
         return a, b, b['cell']
     anti_cost = 0
-    if cx.b_antidote and b['pf'] >= ANTIDOTE_TRIGGER:
-        it = cx.b_antidote[0]
-        apply_item(it, b, b, {'tp': 0, 'mp': 0})
-        b['groups']['poison'] = 0.0; b['pf'] = 0.0; b['cov'] = None
-        anti_cost = it.cost
+    if cx.b_antidote and b['pf'] > 0:
+        pa = anti_p(b['pf'], B0)
+        if pa >= 0.5:
+            it = cx.b_antidote[0]
+            apply_item(it, b, b, {'tp': 0, 'mp': 0})
+            b['groups']['poison'] = 0.0; b['pf'] = 0.0; b['cov'] = None
+            anti_cost = it.cost
+        elif pa > 0:
+            b['groups']['poison'] *= 1.0 - pa; b['pf'] *= 1.0 - pa
     d_tp = b['groups']['shk_tp'] - B0['groups']['shk_tp']
     d_mp = b['groups']['shk_mp'] - B0['groups']['shk_mp']
     d_str = b['groups']['shk_str'] - B0['groups']['shk_str']
@@ -1829,6 +1844,16 @@ def leaf(cx, A1, B1, our_cell, turn, sig, real=None):
         r = _LEAVES[k] = (_leaf(cx, A1, B1, our_cell, turn, real), cx.last_reply)
     cx.last_reply = r[1]
     return r[0]
+def judge(cx, a, b):
+    pass
+    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0))
+    if FFA_N[0] > 1:
+        rival = max([lv(b)] + [lv(O) for O, _ in cx.others])
+        mx = max([a['max'], b['max']] + [O['max'] for O, _ in cx.others])
+        return 0.5 + 0.5 * (lv(a) - rival) / max(1.0, mx)
+    us = lv(a) + sum(lv(S) for S in cx.allies); them = lv(b) + sum(lv(O) for O, _ in cx.others)
+    mu = a['max'] + sum(S['max'] for S in cx.allies); mt = b['max'] + sum(O['max'] for O, _ in cx.others)
+    return 0.5 + 0.5 * (us - them) / max(1.0, mu, mt)
 def _leaf(cx, A1, B1, our_cell, turn, real=None):
     pass
     if COVID_SPREAD:
@@ -1857,7 +1882,7 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
         return 0.0
     d0 = dist(our_cell, ec)
     los0 = geo(our_cell, ec)[1]
-    v_no = value(features(turn + 1, d0, los0, a, b), key=('o', d0, los0))
+    v_no = judge(cx, a, b)
     chase = b['life'] <= cx.kill_dmg
     w = 1.0 if chase else FOLLOW_W
     a2 = copy_side(a); b2 = copy_side(b)
@@ -1871,9 +1896,7 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
     else:
         if b2['life'] <= 0:
             b2['life'] = 1.0
-        v_f = 1.0 - value(features(turn + 1, d, los, b2, a2), key=('f', d, los))
-    if FFA_N[0] > 1:
-        return FFA_W[0] * (w * v_f + (1.0 - w) * v_no) + (1.0 - FFA_W[0]) * ffa_self(a, b, turn, d0, los0, ('o', d0, los0))
+        v_f = judge(cx, a2, b2)
     return w * v_f + (1.0 - w) * v_no
 def end_cells(cx, from_cell, reach, ecell):
     pass
@@ -2096,6 +2119,12 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     cx = Ctx(A, B)
     cx.others = [(O, [it for it in O['items'] if it.offensive and not it.special and it.current_cooldown() <= 1])
                  for O in (others or [])]
+    cx.allies = []
+    try:
+        al = [e for e in Fight.getAliveAllies() if not e.summoned and e.cell is not None and e.id != me().id]
+        cx.allies = [snapshot(e, al) for e in al]
+    except Exception as ex:
+        log('V10 judge allies error %s' % ex)
     global LAST_CX
     LAST_CX = cx
     si_all = [it for it in items if it.is_si]
@@ -4873,7 +4902,7 @@ PROFILES = {
             'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 0, 'TUR_LATE': 20,
             'TUR_NEAR': True, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
     'ait_squad': {}, 'ait_ffa': {}, 'ait_team_turret': {}, 'ait_team_mixed': {},
-    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0},
+    'ait_duel': {'WARM_FRAC': 0.30, 'HEAL_W': 1.0, 'LEFTOVER_NET': True},
     'ait_small': {'PASSIVE': True, 'PASSIVE_N': 3, 'PASS_PULL': 0.03, 'INERT_N': 3, 'FIRE_PULL': 0.03, 'FIRE_IDLE': 8,
                   'REPLY_BUFF': True, 'EXCH_W': 1.0, 'SHIELD_HOLD': True, 'SHIELD_HOLD_W': 0.1, 'BUFF_SYNC': True,
                   'HEAL_W': 1.0},
@@ -6208,8 +6237,8 @@ FFA_N = [1]
 FFA_W = [1.0]
 def ffa_self(a, b, turn, d, los, key=None):
     pass
-    bu = copy_side(b); bu['life'] = bu['max']
-    return value(features(turn + 1, d, los, a, bu), key=key)
+    bu = copy_side(b); bu['life'] = bu['max']; bu['pf'] = 0.0
+    return judge(LAST_CX, a, bu)
 def ffa_kill(cx, A1, e, t):
     pass
     a = copy_side(A1)

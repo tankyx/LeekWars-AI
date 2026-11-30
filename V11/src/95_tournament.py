@@ -777,9 +777,9 @@ FFA_W = [1.0]          # this turn: weight of the duel value
 
 
 def ffa_self(a, b, turn, d, los, key=None):
-    """Our own state as a value: the duel model against `b` put back at full life."""
-    bu = copy_side(b); bu['life'] = bu['max']
-    return value(features(turn + 1, d, los, a, bu), key=key)
+    """Our own state as a value: the judge against `b` put back at full life (the next opponent)."""
+    bu = copy_side(b); bu['life'] = bu['max']; bu['pf'] = 0.0
+    return judge(LAST_CX, a, bu)
 
 
 def ffa_kill(cx, A1, e, t):

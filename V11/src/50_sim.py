@@ -7,7 +7,9 @@ _PL = {}       # (from, to) -> Field.pathLength; cleared every turn (entities bl
 def cxy(c):
     xy = _XY.get(c)
     if xy is None:
-        cell = Cell.get(c)
+        cell = Cell.get(c) if c is not None else None
+        if cell is None:
+            return (999, 999)      # no such cell (a dead / removed entity's position): out of every reach, not cached
         xy = (cell.x, cell.y)
         _XY[c] = xy
     return xy

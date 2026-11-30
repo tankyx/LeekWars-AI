@@ -570,3 +570,85 @@ was called in the sort key and again in an `any(...)` over all attacks for each 
 reads `relativeShield` / `absoluteShield` directly, memoises per (item, target, shield values) for the leftover call
 (a hit that burns an absolute shield changes the key), and computes the cheapest still-positive option once per
 pass. Same decisions, unit-checked; the arm above was run on the old version, so the n=12 round re-measures it.
+
+### `ait_duel` LEFTOVER_NET (uploaded 2026-11-30 ~15:45 UTC, before night 3)
+
+On `get_13c`, n=4 a side, 3 interleaved rounds (24 fights per bot per arm), all 0 cuts / 0 errors:
+
+| arm | field | kiter + sniper | head-to-head vs live |
+|---|---|---|---|
+| live (HEAL_W 1.0) | 3-21-0 (0.56) | 47-0-1 | |
+| + `LEFTOVER_NET` (shield lookups memoised) | 7-17-0 (0.65) | 48-0-0 | 10-6 |
+| + `BUFF_SYNC` | 6-17-1 (0.60) | 48-0-0 | 8-8 (held) |
+
+`ait_duel` = `{'WARM_FRAC': 0.30, 'HEAL_W': 1.0, 'LEFTOVER_NET': True}`; det verify PASS solo_main 12/12 (vs the HEAL_W
+live file) and ait_r5 1/1; uploaded with `tools/equip_v11.py` (all 12 leeks OK, read-back identical), rollback copy
+`data/ait/port/v11_live_20261130_healw.min.py`, new copy `v11_live_20261130_lnet.min.py`.
+
+Night 2 (night-2 build, HEAL_W live): **58 / 141, 46-10-44, 0.510** (night 1: 79 / 138, 0.495). Heal TP 0.8 -> 1.3 a
+turn, life healed 61 -> 116; still axe 5.4 TP a turn vs the top 20's 0.8, shot distance 2.1 vs 5.2, poison 56 vs 136
+a turn, antidotes 0.3 a fight vs 3.0; losses 279 to 250 damage a turn (poison 128 to 48), 8-3-20 vs kiters.
+
+### Phase 0 finding and `ait_duel` LIFE_LEAF (uploaded 2026-11-30 ~15:56 UTC, before night 3)
+
+Phase 0 of the race design (`tools/race/phase0.py`, `tools/race/lifecheck.py`), 600 fights a night replayed, every
+second turn start (21k positions night 1, 15k night 2), AUC of wins vs losses:
+
+| scorer | night 1 | night 2 |
+|---|---|---|
+| life fraction (ours - theirs) | **0.936** | 0.857 |
+| raw life lead | | **0.885** |
+| raw life lead, queued poison off | | 0.871 (fraction form) |
+| live value model (v1, 83 features) | 0.874 | 0.797 (log loss 0.72-0.77, worse than a coin) |
+| race_core, kit prior (first cut) | 0.764 | 0.754 |
+
+The value model ranks round 13 positions worse than who has more life. `LIFE_LEAF` (`60_search`): the leaf value is
+`0.5 + (our life - queued poison - theirs) / (2 x the larger max life)` instead of the value model; the plan search,
+reply, follow-up and score_end terms are unchanged.
+
+On `get_13c`, all 0 cuts / 0 errors: head-to-head vs live (LEFTOVER_NET) **12-4**; field round 1 5-3-0 vs live 4-4-0;
+kiter + sniper 16-0. Hard stats in the head-to-head: heal TP 0.95 -> 1.37 a turn, life healed 143 -> 173, shields
+(fortress / wall / solidification) 0.59 / 0.53 / 0.83 -> 0.25 / 0.37 / 0.60, bazooka 0.57 -> 1.27, same damage
+(307 a turn). det verify PASS solo_main 12/12, ait_r5 1/1. `ait_duel` = `{'WARM_FRAC': 0.30, 'HEAL_W': 1.0,
+'LEFTOVER_NET': True, 'LIFE_LEAF': True, 'LIFE_LEAF_PSN': True}`; copy `data/ait/port/v11_live_20261130_lifeleaf.min.py`,
+rollback `v11_live_20261130_lnet.min.py`. Antidote arms (`SELF_ANTIDOTE` 200 / 500) were stopped for this: neutral vs
+the field bot after 16 fights (2-14-0 vs live 3-21-0).
+
+### One judge for every fight + a learned antidote model (uploaded 2026-11-30 ~21:41 UTC, before night 4)
+
+Night 3 (life leaf live): **39 / 141, 50-25-26, 0.620** (night 2 58 / 0.510). Heal TP 1.3 -> 2.1 a turn, vs kiters 9-5-9,
+losses 44 -> 26. Still: buffs on turns 1-2, a dive to distance 1, axe 4.9 TP a turn (top 20: 1.0), poison 57 a turn
+(131), antidotes 0.6 a fight (3.3), no pepper. At distance 1 the flame thrower (range 2-8) cannot fire.
+
+**Judge.** The race tried as the single judge (v1-v7: kit damage, heals, shields, nova, buffs, TP split, average lead)
+never beat the life lead. Offline (`tools/race/judge_offline.py`, 2,000 fights per set, every 2nd turn start):
+
+| AUC | ladder (real kits via `ladder_equip.py`) | night 1 | night 2 | night 3 |
+|---|---|---|---|---|
+| life lead (life - queued poison) | **0.725** | **0.922** | **0.845** | **0.841** |
+| value model | 0.725 | 0.803 | 0.707 | 0.706 |
+| race 1 round / 30 rounds | 0.686 / 0.623 | 0.920 / 0.888 | 0.848 / 0.827 | 0.834 / 0.784 |
+
+Every extra imagined round lowers the prediction (each assumes how both sides play); the race code moved to
+`tools/race/race_v11.py`. V11's `judge()` is now the life lead, no switch and no profile: our leek (1v1), the team's
+summed life (team fights), against the strongest rival (free-for-all). Ladder offline caveat: the ladder crawl has no
+equipment; kits from the items used in a fight are biased (healing kit -> AUC 0.385, the leek being beaten heals).
+
+**Antidote.** The reply model cleansed every time the enemy had an antidote ready and 250+ poison queued, so any poison
+plan was written off and the axe won. Night 3 (`tools/race/antidote_use.py`, 413k turn starts with a ready antidote):
+cast rate 14 / 19 / 32 / 37 / 45% at 1-150 / -300 / -500 / -800 / 800+ queued (top 20: 14 / 23 / 46 / 56 / 69%). Now
+`anti_p(q) = q / (q + 700)` (field prior), blended with this enemy's own casts / skips (2 pseudo-observations); p >= 0.5
+cleanses in the reply, below it the queued poison keeps its expected share.
+
+A/B vs live (life leaf 1v1, value model elsewhere), all 0 errors / 0 cuts:
+
+| setting | result |
+|---|---|
+| round 13 1v1, head-to-head | **14-0-2** |
+| round 13 vs field / kiter / sniper | 4-4-0 (live avg 0.66) / 8-0 / 8-0 |
+| ladder local, 4 leeks x 2 clones, 80 pairs | 63 vs 62 wins, discordant 1-0 |
+| team level 127 / 300 | 3-9-0 (0.62) / 5-2-5 (0.50) |
+| small kit level 10 | 11-0-5 (0.69) |
+
+Uploaded with `tools/equip_v11.py` (all 12 leeks, read-back identical); copy `data/ait/port/v11_live_20261130_antidote.min.py`,
+rollback `v11_live_20261130_lifeleaf.min.py`. This also changes the ladder (life lead instead of the value model).
