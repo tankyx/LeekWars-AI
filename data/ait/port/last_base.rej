@@ -1,0 +1,304 @@
+--- ait_r2a.py	2026-11-24 08:28:48.678747979 +0000
++++ c4.py	2026-11-27 12:54:27.607490350 +0000
+@@ -1085,6 +1192,25 @@
+                 sim['uses'][it.id] = sim['uses'].get(it.id, 0) + 1
+                 cell = tgt
+                 continue
++            if GRAPPLE and E_ATTRACT in it.types:
++                # grapple: the focus (first entity in line) slides to the aimed cell between us and it
++                if B['life'] <= 0 or not can_use(it, cell, tgt, sim) or not grap_ok(cell, tgt, B['cell'], it):
++                    return None
++                sim['tp'] -= it.cost
++                sim['uses'][it.id] = sim['uses'].get(it.id, 0) + 1
++                apply_item(it, A, B, sim)
++                B['cell'] = tgt; sim['swap'] = False; sim['pull'] = True
++                continue
++            if INV_ON and E_PERMUT in it.types:
++                # inversion: the caster and the enemy leek on the target cell swap cells; its enemy-flagged
++                # effects (20% vulnerability, 1 turn) land on it
++                if tgt != B['cell'] or B['life'] <= 0 or not can_use(it, cell, tgt, sim):
++                    return None
++                sim['tp'] -= it.cost
++                sim['uses'][it.id] = sim['uses'].get(it.id, 0) + 1
++                apply_item(it, A, B, sim)
++                B['cell'] = cell; cell = tgt; sim['swap'] = True
++                continue
+             if not can_use(it, cell, tgt, sim):
+                 return None
+             if it.weapon and sim['weapon'] != it.id:
+@@ -1125,7 +1256,11 @@
+                 f = in_area(it.area, tgt, B['cell'])
+                 if f <= 0 or (it.harms and self_hit(it, cell, tgt)):
+                     return None
+-                dealt += apply_item(it, A, B, sim, f)
++                d_ = apply_item(it, A, B, sim, f)
++                fc = ff_cost(it, A, cell, tgt) if FF else 0.0
++                if fc > 0 and fc > FF_MAX * max(1.0, d_) and B['life'] > 0:
++                    return None
++                dealt += d_ - fc
+                 if A['life'] <= 0 and B['life'] > 0:
+                     return None
+             else:
+@@ -1914,19 +2112,19 @@
+             tuple(map(round, S['cur'].values(), _R3)))
+ 
+ 
+-def leaf(cx, A1, B1, our_cell, turn, sig):
++def leaf(cx, A1, B1, our_cell, turn, sig, real=None):
+     """Memoised: different plans often reach the same state (same attacks
+     from different cells) and share end cells. `sig` = the plan's
+     (state_sig(A1), state_sig(B1), B1 cell, unhealable), computed once per plan."""
+-    k = (sig, our_cell)
++    k = (sig, our_cell, real)
+     r = _LEAVES.get(k)
+     if r is None:
+-        r = _LEAVES[k] = (_leaf(cx, A1, B1, our_cell, turn), cx.last_reply)
++        r = _LEAVES[k] = (_leaf(cx, A1, B1, our_cell, turn, real), cx.last_reply)
+     cx.last_reply = r[1]
+     return r[0]
+ 
+ 
+-def _leaf(cx, A1, B1, our_cell, turn):
++def _leaf(cx, A1, B1, our_cell, turn, real=None):
+     """Ply 2: enemy reply; ply 3: our follow-up attack; value at the start of
+     the enemy's next turn (1 - their P(win))."""
+     a, b, ec = enemy_reply(cx, A1, B1, our_cell)
+@@ -2229,7 +2557,7 @@
+     si_all = [it for it in items if it.is_si]
+     offensive = [it for it in items if it.offensive and not it.special and it.current_cooldown() == 0 and not it.is_si]
+     ready_self = [it for it in items if it.self_cast and not it.special and it.current_cooldown() == 0]
+-    selfish = [it for it in ready_self if useful_now(it, A, B, cx)]
++    selfish = [it for it in ready_self if useful_now(it, A, B, cx) and (not CHIP_AIM or aim_ok(it, cell0))]
+     buffs = [it for it in selfish if it.types & DMG_BUFFS]
+     vals = {it.id: quick_value(it, A, B) for it in offensive}
+     for it in offensive:            # hemorrhage: worth the heal it denies on their next turn
+@@ -2273,12 +2601,18 @@
+             # v18: each buff alone too (a 7-TP steroid with every TP buff is not always the best opener)
+             for it in buffs[:4]:
+                 prefixes.append([('use', it, cell0)])
++    wis_amp = [it for it in selfish if it.types & AMP_WIS][:1] if SELF_ORDER else []
++    res_amp = [it for it in selfish if it.types & AMP_RES][:1] if SELF_ORDER else []
++    vit1 = [it for it in selfish if E_VITALITY in it.types][:1] if SELF_ORDER else []
+     if best_heal:
+-        prefixes.append([('use', it, cell0) for it in best_heal])
++        prefixes.append([('use', it, cell0) for it in ([x for x in wis_amp if x not in best_heal] + best_heal)])
+         if buffs:
+             prefixes.append([('use', it, cell0) for it in best_heal + buffs])
++    if wis_amp and vit1 and vit1 != best_heal:
++        prefixes.append([('use', it, cell0) for it in wis_amp + vit1])
+     if shields:
+-        prefixes.append([('use', it, cell0) for it in shields[:2]])
++        sh = [it for it in shields if it not in res_amp]
++        prefixes.append([('use', it, cell0) for it in ((res_amp + sh[:1]) if res_amp else sh[:2])])
+     # net TP: a TP buff in the prefix pays its TP back before the attack is packed
+     pre_costs = [sum(st[1].cost - tp_gain(st[1], A) for st in pre) for pre in prefixes]
+     plans = []; groups = []
+@@ -2629,12 +3050,22 @@
+     for sel in ([selfish, [it for it in selfish if not sync_buff(it)]] if BUFF_SYNC else [selfish]):
+         if sel:
+             tp = tp0; st = []
+-            for it in sorted(sel, key=lambda i: i.cost):
++            for it in (amp_first(sorted(sel, key=lambda i: i.cost)) if SELF_ORDER else sorted(sel, key=lambda i: i.cost)):
+                 if it.cost <= tp:
+                     st.append(('use', it, cell0)); tp -= it.cost
+             add(st, 'self')
++    if SELF_ORDER and selfish:
++        sh = [it for it in shields if it not in res_amp]
++        hl = sorted([it for it in heals if it not in vit1], key=lambda i: -sum(avg(e) for e in i.effects if e[0] == E_HEAL))
++        for theme in (res_amp + sh + wis_amp + vit1 + hl,            # solidification > shields
++                      wis_amp + vit1 + sh[:1] + hl + res_amp,       # knowledge > elevation > best shield
++                      wis_amp + hl + vit1 + sh,                     # knowledge > heals
++                      res_amp + sh[:1] + wis_amp + vit1 + hl):      # solidification > shield > knowledge
++            st = fill_self(theme, tp0)
++            if st:
++                add([('use', it, cell0) for it in st], 'self')
+     add([], 'none')
+-    if t == 1:
++    if t == 1 and not (SELF_ORDER and wis_amp):
+         vit = [it for it in ready_self if E_VITALITY in it.types]
+         if vit:
+             v_it = vit[0]
+@@ -2668,7 +3101,7 @@
+     while any(k < len(v) for v in by_g.values()):
+         order += [v[k] for v in by_g.values() if k < len(v)]; k += 1
+     best = (-1.0, None, None); evaluated = 0
+-    pr = pressure(t)
++    pr = pressure(t) * FFA_W[0]
+     k_aggr = AGGR * pr * AGGRO
+     if BUFF_COMMIT and (A['cur'].get('strength', 0) > A['strength'] or A['cur'].get('magic', 0) > A['magic']):
+         k_aggr *= 1.0 + BUFF_COMMIT
+@@ -2761,73 +3263,54 @@
+                 if min(buff_turns(it) for it in db) < 2:
+                     continue
+                 prep = True
+-        sig = None                 # memo key part shared by the plan's end cells, built at the first leaf
++        sigb = [None]              # memo key part shared by the plan's end cells, built at the first leaf
+         # plan-level terms: the same for every end cell of this plan
+         lasting = 0.5 * (B1['pf'] - B['pf']) + max(0.0, B1['burn'] - B['burn'])
+         healable = 0.0 if B1.get('unheal') else min(dealt, cx.b_heal_next)
+         self_lost = max(0.0, A['life'] - A1['life'])
+-        n_end = 0
+-        ends = end_cells(cx, c1, reach, ecell)
++        n_end = 0; pbest = None
++        if groups[gi] in ('jump', 'flee', 'inv', 'grap'):
++            # after a swap the reply is mirrored from the cell we cast from: only a kill may walk on
++            ends = [c1] + (jump_ends(cx, c1, sim['mp'], B1['cell']) if sim['mp'] > 0 and (B1['life'] <= 0 or not sim.get('swap')) else [])
++        else:
++            ends = end_cells(cx, c1, reach, ecell)
+         if END_LOCAL and sim['mp'] > 0:
+             ends = ends + [c for c in local_ends(cx, c1, sim['mp'], ecell) if c not in ends]
+         for e in ends:
+             n_end += 1
+             if n_end & CHK_E == 0 and over():      # the budget check is an engine call: every 4th cell
+                 break
+-            de = dist(e, ecell)
+-            if is_setup and de > setup_reach:
+-                continue           # a setup turn must leave the detonation reachable next turn
+-            if prep and de > a_reach:
+-                continue           # a prep buff with no strike next turn is wasted
+-            if e != c1:
+-                if c1 == cell0:
+-                    pl = reach.get(e)
+-                elif dist(c1, e) > sim['mp']:
+-                    continue
+-                else:
+-                    pl = path_len(c1, e)
+-                if pl is None or pl < 0 or pl > sim['mp']:
++            v = score_end(e, plan, r, sigb, is_setup, prep, lasting, healable, self_lost)
++            if v is None:
++                continue
++            if v == 'cut':
++                break
++            if pbest is None or v > pbest:
++                pbest = v
++        if WIDE_ENDS and pbest is not None and B1['life'] > 0 and sim['mp'] > 0:
++            tops.append((pbest, oi, plan, r, sigb, is_setup, prep, lasting, healable, self_lost, ends))
++    if WIDE_ENDS and tops and not over(0.9):
++        # spare operations: every other reachable cell as the end of the best plans (hidden from the target first,
++        # then nearest to it). The reply on a cell is cached per cell, so the 2nd and 3rd plan cost little.
++        tops.sort(key=lambda x: (-x[0], x[1]))
++        allc = sorted(reach, key=lambda c: (geo(c, ecell)[1], dist(c, ecell), c))
++        for pb, oi, plan, r, sigb, is_setup, prep, lasting, healable, self_lost, ends in tops[:WIDE_PLANS]:
++            stop = False
++            for e in allc:
++                if e in ends:
+                     continue
+-            if B1['life'] <= 0:
+-                v = 1.1
+-            else:
+-                if sig is None:
+-                    sig = (state_sig(A1), state_sig(B1), B1['cell'], bool(B1.get('unheal')), bool(B1.get('amputated')),
+-                           A1.get('used') if READY_ON else None)
+-                v = leaf(cx, A1, B1, e, t, sig)
+-                if REPLY_CUT and cx.cut:
+-                    break              # their options were cut by the budget: this leaf saw no reply
+-            # certain damage now is worth more than the model's uncertain future; lasting damage
+-            # counts too (queued poison at half - REMOVED poison (superinfection, liberation) is
+-            # lost future damage, so no clip at 0 -, max HP burned by nova / erosion in full);
+-            # direct damage their ready heals can undo next turn counts less
+-            v += k_aggr * (dealt - HEALABLE_W * healable + lasting) / b_max
+-            # our own HP lost during our turn (damage return - e.g. a bramble at ~260% -, self-harm)
+-            # weighs like the damage we deal: attacking into a reflect is not "free"
+-            if self_lost > 0:
+-                v -= k_aggr * self_lost / a_max
+-            # anti-stall: ending far outside our attack range costs a little, more as the fight drags
+-            if de > maxr:
+-                v -= stall * (de - maxr) * ramp
+-            # edge discipline: dealing nothing this turn, never end inside their next-turn reach
+-            if EDGE and dealt <= 0 and de <= b_reach:
+-                v -= EDGE_W
+-            # standoff (nobody lost HP for 2+ turns): hiding without dealing damage costs more
+-            if IDLE[0] >= 2 and dealt <= 0 and not geo(e, ecell)[1]:
+-                v -= STANDOFF_W * pr
+-            # engagement drive: a standoff that lasts (3+ idle turns) while we are
+-            # out of range is broken by closing in, more strongly as the fight drags on
+-            if IDLE[0] >= (3 if AGGRO <= 1.0 else 1) and d_now > maxr:
+-                v += ENGAGE_W * pr * AGGRO * (d_now - de)
+-            evaluated += 1
+-            if dealt > 0:
+-                cx.n_atk += 1
+-                if v > cx.best_atk[0]:
+-                    cx.best_atk = (v, dealt, ' '.join((s[0] == 'move' and 'M%d' % s[1]) or s[1].name[:6] for s in plan) + (' M%d' % e if e != c1 else ''))
+-            if v > best[0]:
+-                best = (v, plan + ([('move', e)] if e != c1 else []),
+-                        (dealt, Field.cellDistance(e, ecell), bool(Field.lineOfSight(e, ecell)), cx.last_reply))
+-    return best, evaluated
++                if over():
++                    stop = True
++                    break
++                v = score_end(e, plan, r, sigb, is_setup, prep, lasting, healable, self_lost)
++                if v == 'cut':
++                    stop = True
++                    break
++                if v is not None:
++                    cx.n_wide += 1
++            if stop:
++                break
++    return acc[0], acc[1]
+ 
+ 
+ # ---- 80_boss: Fennel King boss mode (ported from BOSS/fennel.lk) ------------
+@@ -5506,7 +6075,7 @@
+     # the main enemy first, then its summons (nearest first)
+     targets = [enemy] + sorted([x for x in Fight.getAliveEnemies() if x.summoned and x.cell is not None],
+                                key=lambda x: me().distance(x) or 99)
+-    attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si], key=lambda i: -i.cost)
++    attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si and not i.heals_target], key=lambda i: -i.cost)
+     for tgt_ent in targets:
+         if not alive(tgt_ent):
+             continue
+@@ -5548,13 +6121,22 @@
+                         break
+             if not done:
+                 break
+-    for it in [i for i in items if i.self_cast and not i.special]:
++    kit_wis = SELF_ORDER and any(i.types & AMP_WIS for i in items if i.self_cast)
++    for it in (amp_first([i for i in items if i.self_cast and not i.special]) if SELF_ORDER else [i for i in items if i.self_cast and not i.special]):
+         if not it.fx_self:
+             continue                    # lands on summons only
++        if kit_wis and E_VITALITY in it.types and Fight.turn < SELF_VIT_BY:
++            try:
++                if not any(f.type in AMP_WIS for f in (m.effects or [])):
++                    continue            # wait for a turn with the wisdom buff on: it doubles the life gained
++            except Exception:
++                pass
+         if A is not None and not useful_now(it, A, B, cx, leftover=True, cell=m.cell.id):
+             continue
+         if it.cost <= m.tp and it.cooldown_now() == 0:
+-            r = m.useChipOnCell(it.obj, m.cell.id) if not it.weapon else None
++            if CHIP_AIM and not it.weapon and not aim_ok(it, m.cell.id):
++                continue
++            r = m.useChipOnCell(it.obj, support_aim(it, m.cell.id)[0] if CHIP_AIM else m.cell.id) if not it.weapon else None
+             if r is not None and r > 0:
+                 trace.append('+%s:%s' % (it.name[:6], r))
+     return ' '.join(trace)
+@@ -6233,6 +7277,15 @@
+         LAST_LIVES = lives
+         A = snapshot(m, [x for x in mine if not x.summoned])
+         B = snapshot(enemy, theirs)
++        if TELE_KILL and not boss:
++            try:
++                alt = tele_kill_target(A, B, enemy, theirs, m)
++                if alt is not None:
++                    log('V10J T%d teleport kill target %s (life %d, power %d) instead of %s' % (
++                        Fight.turn, alt.name, alt.life or 0, alt.power or 0, enemy.name))
++                    enemy = alt; B = snapshot(enemy, theirs)
++            except Exception as ex:
++                log('V10 tele error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+         w = m.weapon
+         bulbs = [bulb_side(x) for x in theirs if x.summoned and (x.life or 0) > 0 and x.cell is not None]
+         if SUMMON_W and bulbs:
+@@ -6261,6 +7319,13 @@
+             Fight.turn, v, n, ops(), info[0], info[1], info[2], info[3] if len(info) > 3 else -1, desc))
+         k_search = cpu_ms()
+         cxl = LAST_CX
++        if FFA_N[0] > 1:
++            log('V10B T%d free-for-all n %d w %.2f | power %d, focus %s power %d life %d, kill worth %.2f' % (
++                Fight.turn, FFA_N[0], FFA_W[0], A.get('power', 0), enemy.name, B.get('power', 0), B['life'], kill_bonus(A, B)))
++        if cxl is not None and cxl.n_exact:
++            log('V10E T%d stop %d exact replies %d on %d enemies, %d cells' % (Fight.turn, OPS_STOP, cxl.n_exact, len(cxl.ocx), len(cxl.oex)))
++        if cxl is not None and (cxl.n_wide or mt_note):
++            log('V10W T%d stop %d wide %d %s' % (Fight.turn, OPS_STOP, cxl.n_wide, mt_note))
+         if REPLY_LOG and cxl is not None:
+             try:
+                 rr = run_plan(plan, A, B, A['cell'], m.tp, m.mp, w.id if w is not None else -1)

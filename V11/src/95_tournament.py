@@ -5,6 +5,10 @@ SUM_PRE_D = 14          # ... with an enemy leek within this many cells
 SUM_PRE_CHIPS = ('lightning_bulb',)
 BULB_COLLAR = True      # collar (WIS) on our bulbs: only for healing bulbs
 SUMMON_BASE = ('fire_bulb', 'iced_bulb', 'rocky_bulb')
+# healing summons (round 2 of week 2 = tournament 14, free-for-all: healer_bulb 14 TP cd 7 is the kit's only lasting heal;
+# its bandage / cure / drip / vaccine heal ~150-190 a turn at level 177): summoned before the plan whenever ready, on
+# the free cell farthest from the enemy leeks; heal_bulb_ai heals our leek and keeps within heal range of it
+HEAL_SUMMONS = ('healer_bulb',)
 SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())        # corn left out: a plant next to us walled us in on tight maps
 # chilli_pepper (round 13 kit, 10 TP, cd 8): a rooted 650-life summon (piquant 1-3 no LoS, capsaicin = blast around
 # itself + poison). Round 13 night 1 (2,043 fights): no pepper ever acted, yet sides that cast one scored higher at equal
@@ -93,6 +97,75 @@ def bulb_ai():
             pass
 
 
+def _heal_chips(m):
+    out = []
+    for c in (m.chips or []):
+        try:
+            ty = [f.type for f in (c.features or [])]
+            if 2 in ty and 1 not in ty and 13 not in ty:
+                out.append(c)
+        except Exception:
+            pass
+    return out
+
+
+def heal_bulb_ai():
+    """Healing bulbs: heal our leek (the summoner; the most hurt non-summon ally) - heal over time whenever ready, the
+    others while it misses life, dearest first; walks to stay within 4 cells of it on the cell farthest from the enemy
+    leeks; what is left heals the bulb itself."""
+    try:
+        m = me()
+        if m.cell is None:
+            return
+        heals = sorted(_heal_chips(m), key=lambda c: -(c.cost or 0))
+        owners = [a for a in Fight.getAliveAllies() if not a.summoned and a.cell is not None and (a.life or 0) > 0]
+        foes = [e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0 and not e.summoned]
+
+        def cast_on(t, need):
+            for ch in heals:
+                hot = any((f.turns or 0) > 0 for f in (ch.features or []))
+                for _ in range(3):
+                    try:
+                        if (ch.currentCooldown or 0) > 0 or (me().tp or 0) < (ch.cost or 99):
+                            break
+                        if not hot and ((t.maxLife or 1) - (t.life or 0)) < need:
+                            break
+                        if not me().canUseChip(ch, t) or not ok(me().useChip(ch, t)):
+                            break
+                    except Exception:
+                        break
+
+        if owners:
+            o = min(owners, key=lambda a: (a.life or 0) / max(1, a.maxLife or 1))
+            if dist(m.cell.id, o.cell.id) > 4 and (me().mp or 0) > 0:
+                try:
+                    me().moveToward(o.cell, max(0, min(me().mp or 0, dist(m.cell.id, o.cell.id) - 3)))
+                except Exception:
+                    pass
+            cast_on(o, 40)
+            if (me().mp or 0) > 0:          # the cell within 4 of our leek farthest from every enemy leek
+                rc = reachable(me().cell.id, me().mp or 0)
+                best = None
+                for c, st in rc.items():
+                    if dist(c, o.cell.id) > 4 or c == o.cell.id:
+                        continue
+                    k = min([dist(c, e.cell.id) for e in foes] or [99])
+                    if best is None or k > best[0]:
+                        best = (k, c)
+                if best is not None and best[1] != me().cell.id:
+                    try:
+                        me().moveToward(Cell.get(best[1]))
+                    except Exception:
+                        pass
+            cast_on(o, 40)
+        cast_on(me(), 60)
+    except Exception as ex:
+        try:
+            log('V10 heal bulb error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        except Exception:
+            pass
+
+
 def pepper_ai():
     """chilli_pepper turn (rooted): capsaicin (blast around itself) with an enemy leek within 3, then piquant (1-3,
     no line of sight) on the nearest enemy, leeks before summons, while TP lasts."""
@@ -130,13 +203,15 @@ def pepper_ai():
             pass
 
 
-def summon_phase(enemy):
-    """Summon what is ready (the free cell nearest the enemy), then the summon-only buffs on our best attack bulb."""
+def summon_phase(enemy, only=None):
+    """Summon what is ready (attack bulbs: the free cell nearest the enemy; healing bulbs: the one farthest from every
+    enemy leek), then the summon-only buffs on our best attack bulb."""
     m = me(); trace = []
     if m.cell is None or enemy is None or not alive(enemy) or enemy.cell is None:
         return ''
     chips = my_chips(); ec = enemy.cell.id
-    for n in SUMMON_CHIPS:
+    fcells = [e.cell.id for e in Fight.getAliveEnemies() if not e.summoned and e.cell is not None and (e.life or 0) > 0] or [ec]
+    for n in (only if only is not None else SUMMON_CHIPS + HEAL_SUMMONS):
         ch = chips.get(n)
         if ch is None or (ch.currentCooldown or 0) > 0 or (ch.cost or 99) > (m.tp or 0):
             continue
@@ -150,9 +225,9 @@ def summon_phase(enemy):
                 c = cell_at(x + dx, y + dy)
                 if c is None or c.obstacle or not c.empty:
                     continue
-                cand.append((dist(c.id, ec), c.id, c))
+                cand.append((-min(dist(c.id, f) for f in fcells) if n in HEAL_SUMMONS else dist(c.id, ec), c.id, c))
         cand.sort(key=lambda t: (t[0], t[1]))
-        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else bulb_ai
+        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else heal_bulb_ai if n in HEAL_SUMMONS else bulb_ai
         for _, _, c in cand[:14]:
             try:
                 if not m.canUseChipOnCell(ch, c):
@@ -190,10 +265,18 @@ def summon_pre(enemy):
     """SUM_PRE: an attack bulb that is ready is summoned before the plan (it costs most of our TP)."""
     pep = PEPPER and (Fight.turn <= PEP_TURNS or (PEP_NEAR > 0 and enemy is not None and enemy.cell is not None
                                                   and me().cell is not None and dist(me().cell.id, enemy.cell.id) <= PEP_NEAR))
-    if not (SUM_PRE or pep) or enemy is None:
+    if enemy is None:
         return ''
     try:
         m = me(); chips = my_chips()
+        hs = [n for n in HEAL_SUMMONS if SUMMONS and chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
+              and (chips[n].cost or 99) <= (m.tp or 0)]
+        if hs and m.cell is not None:
+            s = summon_phase(enemy, only=hs)
+            if s:
+                return ' | presum: ' + s
+        if not (SUM_PRE or pep):
+            return ''
         pre = (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if pep else ())
         ready = [n for n in pre if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
                  and (chips[n].cost or 99) <= (m.tp or 0)]
@@ -209,9 +292,50 @@ def summon_pre(enemy):
         return ''
 
 
+def bulb_care():
+    """TP left after the plan: the ally-only chips our kit cannot cast on itself (rampart: relative shield, loam:
+    vitality; min range >= 1) on our healing bulb - it keeps healing us only while it lives. The free-for-all winners
+    of tournament 14 warm-up 1 cast rampart 0.6 / loam 0.5 per 10 turns; ally support is off without a leek ally."""
+    m = me(); out = []
+    try:
+        if m.cell is None:
+            return ''
+        bl = [a for a in Fight.getAliveAllies() if a.summoned and a.id != m.id and a.cell is not None and (a.life or 0) > 0
+              and any(n in HEAL_SUMMONS for n in [getattr(a, 'name', '') or ''])]
+        if not bl:
+            bl = [a for a in Fight.getAliveAllies() if a.summoned and a.id != m.id and a.cell is not None and (a.life or 0) > 0
+                  and _heal_chips(a)]
+        if not bl:
+            return ''
+        b = min(bl, key=lambda a: (a.life or 0) / max(1, a.maxLife or 1))
+        for c in (m.chips or []):
+            try:
+                it = Item(c, False, m.id)
+            except Exception:
+                continue
+            if (c.minRange or 0) < 1 or not it.types or (it.types & OFFENSIVE) or (it.types & MOVE_EFFECTS):
+                continue
+            if not (it.types & {E_REL_SHIELD, E_VITALITY}):
+                continue
+            if (c.currentCooldown or 0) > 0 or (m.tp or 0) < (c.cost or 99):
+                continue
+            if E_VITALITY in it.types and not (it.types & {E_REL_SHIELD}) and (b.life or 0) >= 0.8 * (b.maxLife or 1):
+                continue
+            try:
+                if m.canUseChip(c, b) and ok(m.useChip(c, b)):
+                    out.append('%s>bulb' % (c.name or '?')[:6])
+            except Exception:
+                pass
+    except Exception as ex:
+        log('V10 bulb care error ' + type(ex).__name__ + ': ' + str(ex)[:120])
+    return ' '.join(out)
+
+
 def summon_try(enemy):
     try:
         s = summon_phase(enemy)
+        c = bulb_care()
+        s = (s + ' ' + c).strip()
         return (' | sum: ' + s) if s else ''
     except Exception as ex:
         log('V10 summon error ' + type(ex).__name__ + ': ' + str(ex)[:200])
@@ -686,7 +810,6 @@ def air_swing(used):
 
 
 E_PERMUT = 11          # inversion: caster and target swap cells
-KILL_POW = 0         # free-for-all: kill value = KILL_POW x (10 + victim's power / 2) / (100 + our power); 0 = flat FFA_KILL
 TELE_KILL = False       # teleportation ready: an enemy leek out of walking reach that teleport + one item kills becomes the focus
 TELE_FLEE = False       # in danger: heal / shield chips, then teleport to the cell farthest from every enemy leek
 FLEE_LIFE = 0.35       # ... when our life - what they can deal on our cell next turn < this share of our max life
@@ -695,14 +818,6 @@ FLEE_CELLS = 3
 INV_ON = False          # inversion (swap + vulnerability on the focus) as the opener of an attack
 INV_CELLS = 6          # attack cells tried for it
 JUMP_END_SCAN = 30
-
-
-def kill_bonus(A1, B0):
-    """Free-for-all: what killing B0 gives us (+10 power and half of its power, for the rest of the fight), as a
-    share of our damage multiplier."""
-    if KILL_POW <= 0:
-        return FFA_KILL
-    return KILL_POW * (10.0 + 0.5 * max(0.0, B0.get('power', 0) or 0)) / (100.0 + max(0.0, A1.get('power', 0) or 0))
 
 
 def jump_ends(cx, c1, mp, bcell):
@@ -770,32 +885,19 @@ def tele_kill_target(A, B, enemy, theirs, m):
 
 
 FFA = False             # free-for-all scoring while 2+ enemy leeks are alive and we have no allied leek
-FFA_KILL = 0.15        # a kill in a free-for-all: the power it gives (+10 and half of the victim's)
 FFA_POW = 1.0          # weight of the duel against the focus = 1 / n ** FFA_POW (n = enemy leeks alive)
 FFA_N = [1]            # this turn: enemy leeks alive when the free-for-all scoring is on, else 1
 FFA_W = [1.0]          # this turn: weight of the duel value
 
 
-def ffa_self(a, b, turn, d, los, key=None):
-    """Our own state as a value: the judge against `b` put back at full life (the next opponent)."""
-    bu = copy_side(b); bu['life'] = bu['max']; bu['pf'] = 0.0
-    return judge(LAST_CX, a, bu)
-
-
 def ffa_kill(cx, A1, e, t):
-    """Free-for-all, our plan kills the focus: the kill itself + our own state on end cell e after what the other
-    enemy leeks can do to it (the dead focus at full life stands in for the next opponent)."""
+    """Free-for-all, our plan kills the focus: the judge after what the other enemy leeks can do to us on end cell
+    e, with the kill's power ours and the victim outlasted."""
     a = copy_side(A1)
     oth = others_exact(cx, A1, e) if EXACT_OTHERS else others_threat(cx, A1, e)
     cx.last_reply = min(a['life'], oth)
     a['life'] -= oth
-    kb = kill_bonus(A1, cx.B0)
-    if a['life'] <= 0:
-        return min(kb, FFA_KILL)       # a kill before we die: one place, no more
-    d = 99
-    for O, _ in cx.others:
-        d = min(d, dist(e, O['cell']))
-    return kb + FFA_W[0] + (1.0 - FFA_W[0]) * ffa_self(a, cx.B0, t, d, True)
+    return judge_kill(cx, a, cx.B0)
 
 
 LAMA = [False]             # lama() once per fight, with leftover TP only (cosmetic, 1 TP)
@@ -859,7 +961,7 @@ def turn():
             if sup_pre:
                 _GEO.clear(); _GEO_E.clear()
                 ALLY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in mine if x.id != me().id and x.cell is not None]
-        if (SUM_PRE or PEPPER) and not boss:
+        if (SUM_PRE or PEPPER or SUMMONS) and not boss:
             _sp = summon_pre(enemy)
             if _sp:
                 sup_pre += _sp
@@ -963,8 +1065,8 @@ def turn():
         k_search = cpu_ms()
         cxl = LAST_CX
         if FFA_N[0] > 1:
-            log('V10B T%d free-for-all n %d w %.2f | power %d, focus %s power %d life %d, kill worth %.2f' % (
-                Fight.turn, FFA_N[0], FFA_W[0], A.get('power', 0), enemy.name, B.get('power', 0), B['life'], kill_bonus(A, B)))
+            log('V10B T%d free-for-all n %d w %.2f | power %d, focus %s power %d life %d, kill gives %d power' % (
+                Fight.turn, FFA_N[0], FFA_W[0], A.get('power', 0), enemy.name, B.get('power', 0), B['life'], kill_power(A, B)))
         if cxl is not None and cxl.n_exact:
             log('V10E T%d stop %d exact replies %d on %d enemies, %d cells' % (Fight.turn, OPS_STOP, cxl.n_exact, len(cxl.ocx), len(cxl.oex)))
         if cxl is not None and (cxl.n_wide or mt_note):

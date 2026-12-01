@@ -1,63 +1,30 @@
-#!/usr/bin/env python3
-"""
-Paired A/B of two LEEK CONFIGS (same AI, same opponent, same seeds).
-
-matchup_ab.py compares two AI trees on one config; this compares two configs
-on one AI -- the tool for kit / stat / weapon changes, which are config-only
-and never touch V9_modules. Both configs must exist in tools/leek_configs.json.
-Verdict is McNemar on flipped fights, HP-lead as the continuous signal.
-
-    python3 tools/kit_ab.py KurtGodel KurtGodel_KIT ladder_eleeksire -n 60 -j 8
-"""
-import argparse, math, os, sys
-from concurrent.futures import ProcessPoolExecutor
+"""kit_ab.py <account> <leek> <weapons A,comma> <weapons B,comma> (ITEM ids, as in the farmer inventory / leek templates: destroyer = 40, not its weapon id 9) <fights> [parallel] [ai]: local 1 v 1, the leek's real build
+with weapon set A on one side and B on the other (sides swapped every fight), same AI on both. Prints wins per kit."""
+import sys, os, json, random, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import local_test as lt
-from matchup_ab import hp_lead, mcnemar_p
-
-def _one(args):
-    leek_cfg, opp_cfg, seed, ai = args
-    lt.AI_PATH = ai
-    scn = lt.build_scenario(leek_cfg, opp_cfg, seed=seed)
-    for team in scn['entities']:
-        for e in team:
-            if e['team'] == 1: e['ai'] = ai
-    r = lt.run_fight(scn)
-    if r.get('error'):
-        return {'seed': seed, 'result': 'ERR', 'hp': 0, 'err': r['error']}
-    return {'seed': seed, 'result': r['result'], 'hp': hp_lead(r)}
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('base'); ap.add_argument('variant'); ap.add_argument('opponent')
-    ap.add_argument('-n', type=int, default=60); ap.add_argument('-j', type=int, default=8)
-    ap.add_argument('--seed0', type=int, default=7000)
-    ap.add_argument('--ai', default='V9_modules/main.lk')
-    a = ap.parse_args()
-    cfg = lt.load_configs()
-    A, B, O = cfg['leeks'][a.base], cfg['leeks'][a.variant], cfg['opponents'][a.opponent]
-    seeds = [a.seed0 + i for i in range(a.n)]
-    jobs = [(A, O, s, a.ai) for s in seeds] + [(B, O, s, a.ai) for s in seeds]
-    out = []
-    with ProcessPoolExecutor(max_workers=a.j) as ex:
-        for r in ex.map(_one, jobs): out.append(r)
-    base = {r['seed']: r for r in out[:a.n]}; var = {r['seed']: r for r in out[a.n:]}
-    ok = [s for s in seeds if base[s]['result'] != 'ERR' and var[s]['result'] != 'ERR']
-    bw = sum(1 for s in ok if base[s]['result'] == 'WIN'); vw = sum(1 for s in ok if var[s]['result'] == 'WIN')
-    lost = [s for s in ok if base[s]['result'] == 'WIN' and var[s]['result'] != 'WIN']
-    gained = [s for s in ok if var[s]['result'] == 'WIN' and base[s]['result'] != 'WIN']
-    p = mcnemar_p(len(lost), len(gained))
-    diffs = [var[s]['hp'] - base[s]['hp'] for s in ok]
-    md = sum(diffs) / max(len(diffs), 1)
-    sd = math.sqrt(sum((x - md) ** 2 for x in diffs) / max(len(diffs) - 1, 1)) if len(diffs) > 1 else 0
-    t = md / (sd / math.sqrt(len(diffs))) if sd else 0
-    print('=== %s -> %s   vs %s   (n=%d paired) ===' % (a.base, a.variant, a.opponent, len(ok)))
-    print('BASE    wins %3d/%d = %5.1f%%' % (bw, len(ok), 100 * bw / max(len(ok), 1)))
-    print('VARIANT wins %3d/%d = %5.1f%%' % (vw, len(ok), 100 * vw / max(len(ok), 1)))
-    print('flipped: %d gained, %d lost   McNemar p = %.4f' % (len(gained), len(lost), p))
-    print('HP-lead diff %+.1f (sd %.1f, t=%.2f)' % (md, sd, t))
-    v = 'VARIANT BETTER' if (p < 0.05 and len(gained) > len(lost)) else ('VARIANT WORSE' if p < 0.05 else 'not distinguishable from noise')
-    print('VERDICT: %s' % v)
-
-if __name__ == '__main__':
-    main()
+import kit_audit as ka
+from concurrent.futures import ProcessPoolExecutor
+from lw_api import LWSession
+acc, name, wa, wb, n = sys.argv[1:6]; par = int(sys.argv[6]) if len(sys.argv) > 6 else 2
+ai = sys.argv[7] if len(sys.argv) > 7 else 'V10/ab/modes_main.py'
+wa = [int(x) for x in wa.split(',')]; wb = [int(x) for x in wb.split(',')]
+lw = LWSession(acc)
+lid = next(int(i) for i, v in lw.farmer['leeks'].items() if v['name'] == name)
+l = lw.leek(lid)
+L = {k: l.get('total_' + k) for k in ('life', 'strength', 'magic', 'wisdom', 'agility', 'resistance', 'science', 'frequency', 'tp', 'mp', 'ram', 'cores')}
+L['level'] = l['level']; L['chips'] = [c['template'] for c in l.get('chips') or []]; L['weapons'] = wa
+rnd = random.Random(777); seeds = [rnd.randint(1, 2 ** 31 - 1) for _ in range(int(n))]
+jobs = []
+for i, s in enumerate(seeds):
+    sc = ka.scenario({'leeks': [L]}, ai, 1, s)
+    a_side = i % 2
+    sc['entities'][a_side][0]['weapons'] = wa; sc['entities'][1 - a_side][0]['weapons'] = wb
+    jobs.append((sc, i))
+with ProcessPoolExecutor(max_workers=par) as ex:
+    res = list(ex.map(ka.one_fight, jobs))
+w = collections.Counter()
+for i, r in enumerate(res):
+    if 'error' in r: w['error'] += 1; continue
+    a_side = i % 2
+    w['A' if r['winner'] == a_side else ('B' if r['winner'] in (0, 1) else 'draw')] += 1
+print('%s %s: A %s wins %d | B %s wins %d | draws %d | errors %d' % (acc, name, wa, w['A'], wb, w['B'], w['draw'], w['error']))

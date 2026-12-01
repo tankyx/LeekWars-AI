@@ -191,7 +191,7 @@ def count_uses(fight, by_tpl, build=None):
 
 
 MAIN = {'Kirby54': 20443, 'GTGabi': 129288, 'Zoulman': 129295, 'Payou': 129296}
-AI_LOCAL = {'v10.py': 'V10/ab/dep7_main.py', 'v10_gtgabi.py': 'V10/ab/dep7_gt.py', 'v10_payou.py': 'V10/ab/dep7_payou.py'}
+AI_LOCAL = {'v10.py': 'V10/ab/modes_main_t.py', 'v10_gtgabi.py': 'V10/ab/modes_gt_t.py', 'v10_payou.py': 'V10/ab/modes_payou_t.py'}
 
 
 def cached_fight(lw, fid):

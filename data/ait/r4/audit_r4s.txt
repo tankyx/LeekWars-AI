@@ -1,0 +1,68 @@
+AI V10/ab/ait_r4s.py | local team fights: 4 (4 a side, mean 58 turns), V10 errors in logs: 0
+
+Build 0: life 694, STR 108, MAG 154, SCI 0, AGI 0, WIS 231, RES 118, TP 14, MP 4, 4 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  b_laser                weapon     5   0     0.1       - |   14 heal,   59 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  laser                  weapon     6   0     0.6       - |    5 heal,  120 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  armoring               chip       5   5     4.9       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  armor                  chip       6   5     5.0       - |    0 heal,    0 /   0 dmg, 0.53 allies 0.00 enemies  | planned: self
+  antidote               chip       3   4     5.2       - |  104 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  knowledge              chip       5   4     6.0       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  drip                   chip       5   1     6.9       - |  175 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  toxin                  chip       5   2     8.4       - |    0 heal,    0 /   0 dmg, 0.75 allies 1.25 enemies  | planned: attack
+  grapple                chip       3   0     9.9       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.00 enemies  | IGNORED: movement / summon effect, no script for it [attract]
+  tranquilizer           chip       3   0    12.1       - |    0 heal,    0 /   0 dmg, 0.35 allies 1.12 enemies  | planned: attack
+  axe                    weapon     6   0    18.5       - |   11 heal,   94 /   0 dmg, 0.00 allies 0.71 enemies  | planned: attack
+  slow_down              chip       3   0    19.9       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.72 enemies  | planned: attack
+
+Build 1: life 878, STR 0, MAG 0, SCI 196, AGI 0, WIS 322, RES 0, TP 13, MP 5, 3 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  mutation               chip       7   4     0.2       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies NO EFFECT 100% | IGNORED: effect type outside the planner [effects the simulator does not apply: nova_vitality]
+  regeneration           chip       8  -1     0.9       - |  548 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  grapple                chip       3   0     1.0       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.00 enemies  | IGNORED: movement / summon effect, no script for it [attract]
+  b_laser                weapon     5   0     2.1       - |   73 heal,   54 /   4 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  antidote               chip       3   4     6.5       - |  104 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  vaccine                chip       6   4    11.6       - |    0 heal,    0 /   0 dmg, 0.81 allies 0.00 enemies  | planned: self
+  armoring               chip       5   5    11.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  loam                   chip       4   2    14.4       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | IGNORED: lands on allies only, never on the caster [target flags [10, 22]]
+  knowledge              chip       5   4    14.6       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  alteration             chip       3   1    15.9       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+
+Build 2: life 878, STR 132, MAG 0, SCI 68, AGI 0, WIS 0, RES 210, TP 16, MP 4, 3 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  mutation               chip       7   4   NEVER       - |                                                      | IGNORED: effect type outside the planner [effects the simulator does not apply: nova_vitality]
+  laser                  weapon     6   0     1.9       - |    0 heal,   89 /  16 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  iceberg                chip       7   3     4.0       - |    2 heal,  192 /  92 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  rocky_bulb             chip      10   5     4.2       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | outside the planner, named in hand-written code [summon]
+  prism                  chip       6   6     6.1       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  solidification         chip       6   5     6.5       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  armor                  chip       6   5     6.8       - |    0 heal,    0 /   0 dmg, 0.70 allies 0.00 enemies  | planned: self
+  shield                 chip       4   4     8.4       - |    1 heal,    0 /   0 dmg, 0.66 allies 0.00 enemies  | planned: self
+  unstable_destroyer     weapon     6   0     8.9       - |    1 heal,   84 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  wall                   chip       3   3    10.8       - |    0 heal,    0 /   0 dmg, 0.35 allies 0.00 enemies  | planned: self
+  rampart                chip       5   2    11.2       - |    1 heal,    0 /   0 dmg, 1.00 allies 0.00 enemies  | planned: self
+  sword                  weapon     6   0    17.2       - |    1 heal,   47 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+
+Build 3: life 1194, STR 166, MAG 0, SCI 0, AGI 237, WIS 148, RES 184, TP 11, MP 4, 2 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  loam                   chip       4   2   NEVER       - |                                                      | IGNORED: lands on allies only, never on the caster [target flags [10, 22]]
+  b_laser                weapon     5   0     0.2       - |    4 heal,   52 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  regeneration           chip       8  -1     1.0       - |  542 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  warm_up                chip       7   5     3.1       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  laser                  weapon     6   0     3.4       - |   12 heal,  127 /  31 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  antidote               chip       3   4     4.4       - |   71 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  jump                   chip       4   3     5.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | outside the planner, named in hand-written code [teleport]
+  solidification         chip       6   5     5.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  rampart                chip       5   2     6.5       - |    0 heal,    0 /   0 dmg, 1.00 allies 0.00 enemies  | planned: self
+  armor                  chip       6   5     6.6       - |    0 heal,    0 /   0 dmg, 0.60 allies 0.00 enemies  | planned: self
+  iceberg                chip       7   3     7.8       - |   21 heal,  212 /  47 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  sword                  weapon     6   0    15.1       - |    7 heal,   95 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+
+Never used: 2 of 46 kit slots
+  build 2  mutation             IGNORED: effect type outside the planner [effects the simulator does not apply: nova_vitality]
+  build 3  loam                 IGNORED: lands on allies only, never on the caster [target flags [10, 22]]
+Used but with no effect in half of the uses or more: 0
+  build 2  laser                hits allies: 16 damage per use (enemies 89)
+  build 2  iceberg              hits allies: 92 damage per use (enemies 192)
+  build 3  laser                hits allies: 31 damage per use (enemies 127)
+  build 3  iceberg              hits allies: 47 damage per use (enemies 212)

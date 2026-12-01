@@ -185,7 +185,7 @@ if __name__ == '__main__':
         fights = []
         for D in dirs:
             for f in sorted(os.listdir(D)):
-                d = json.load(open(os.path.join(D, f))); dd = (d.get('fight') or {}).get('data') or {}
+                d = json.load(open(os.path.join(D, f))); dd = (d.get('fight') or d).get('data') or {}
                 if dd.get('actions'):
                     fights.append((f[:-5], dd, {l['id']: l['name'] for l in dd['leeks'] if not l.get('summon')}, ''))
         report(fights, us)

@@ -17,7 +17,7 @@ LEEK_NAMES = {'GTGabi': 'gt', 'Payou': 'payou'}   # fallback when leekID is unre
 PROFILE_ALIAS = {'gtgabi': 'gt', 'ait_r5': 'ait', 'r5': 'ait', 'ladder': 'main'}
 PROFILES = {
     # -- mode layer: garden fights of MODE_TYPES (tools/v10_modes.py MODE_SW, ladder files since 2026-11-26)
-    'mode': {'AIR_SWING': True, 'CHEST_W': 4.0, 'CHIP_AIM': True, 'COLD_FRAC': 0.60, 'EXACT_OTHERS': 2, 'FF': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True, 'HEAL_TARGET': True, 'HUNT_N': 3, 'INV_ON': True, 'JUMP_REACH': True, 'KILL_POW': 1.0, 'MULTI_TARGET': 0, 'RAW_HEAL': True, 'SELF_ORDER': True, 'SUMMONS': True, 'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 40, 'TUR_LATE': 20, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
+    'mode': {'AIR_SWING': True, 'CHEST_W': 4.0, 'CHIP_AIM': True, 'COLD_FRAC': 0.60, 'EXACT_OTHERS': 2, 'FF': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True, 'HEAL_TARGET': True, 'HUNT_N': 3, 'INV_ON': True, 'JUMP_REACH': True, 'MULTI_TARGET': 0, 'RAW_HEAL': True, 'SELF_ORDER': True, 'SUMMONS': True, 'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 40, 'TUR_LATE': 20, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
     # garden team fights: level-100 turret (10,000 life, STR 4,000) - turret focus not validated there, stays off
     'mode_2': {'TURRET_W': 1.0, 'TUR_FORCE': 0, 'TUR_LATE': 9999, 'TUR_WALK': False},
     # -- AI tournament layer (imposed builds): round 5 = V10/ab/ait_r5c.py, used for every tournament shape
@@ -25,7 +25,7 @@ PROFILES = {
             'CHEST_W': 0, 'CHIP_AIM': True, 'COLD_FRAC': 0.6, 'DRIP_FIRST': True, 'DRIP_NEAR': 8, 'DRIP_SUP': True,
             'EXACT_OTHERS': 2, 'FF': True, 'FF_HEAL': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True,
             'GRAP_MIN_D': 2, 'HEAL_TARGET': True, 'HEAL_WPN': True, 'HEAL_WPN_WIS': 0, 'HUNT_N': 3, 'INV_ON': True,
-            'JUMP_REACH': True, 'KILL_POW': 1.0, 'MULTI_TARGET': 0, 'POIS_K': 1.0, 'RAW_HEAL': True,
+            'JUMP_REACH': True, 'MULTI_TARGET': 0, 'POIS_K': 1.0, 'RAW_HEAL': True,
             'SELF_ORDER': True, 'SUMMONS': True, 'SUMMON_W': True, 'SUM_PRE': True, 'SUM_PRE_D': 14,
             'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 0, 'TUR_LATE': 20,
             'TUR_NEAR': True, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},

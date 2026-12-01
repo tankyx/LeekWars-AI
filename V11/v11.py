@@ -1063,11 +1063,56 @@ def self_hit(it, frm, tgt):
     return it.splash and in_area(it.area, tgt, frm) > 0
 
 
+def self_splash(it, A, f):
+    """Our own area catching us (devil strike: range 0, its circle centred on our cell; a blast aimed too close): each
+    damage effect whose target flags include the caster hits us through our own shields, the absolute shield taken off
+    every hit (a helmet up makes the 5 x 25 strike nearly free); poison on us is queued. Applied to A, returns the
+    life it costs. Before 2026-12-01 any such plan was dropped, so devil strike was never cast."""
+    cur = A['cur']; pw = 1 + A['power'] / 100.0; tot = 0.0
+    for t, a, turns, nonstack, on_caster in it.fx_self:
+        if on_caster:
+            continue
+        if t == E_DAMAGE:
+            raw = a * f * (1 + max(0, cur['strength']) / 100.0) * pw
+            tot += max(0.0, raw - raw * A['rel'] / 100.0 - A['abs'])
+        elif t == E_POISON:
+            p = a * f * (1 + max(0, cur['magic']) / 100.0) * pw
+            A['pf'] += p * max(1, turns)
+    tot = min(tot, max(0.0, A['life']))
+    A['life'] -= tot
+    return tot
+
+
 BULB_W = 0.5    # damage to a summon counts half as "damage dealt" (a kill also lowers their summon count)
 
 
 GRAPPLE = False         # grapple as an attack opener: pull the focus to a cell in line, then the pack on it there
 GRAP_CELLS = 8          # cells tried for the grapple opener
+
+
+def push_land(c, aim, bcell):
+    """Engine Map.getPushLastAvailableCell: from c, aimed at `aim` beyond the focus on `bcell` (same line, focus the
+    first entity in it), the focus slides away from us toward `aim` and stops before the first obstacle / entity.
+    Returns its landing cell, or None when the push does not apply or moves nothing."""
+    cx_, cy_ = cxy(c); ax, ay = cxy(aim); bx, by = cxy(bcell)
+    if not ((cx_ == ax == bx) or (cy_ == ay == by)):
+        return None
+    sx = (bx > cx_) - (bx < cx_); sy = (by > cy_) - (by < cy_)
+    if (sx, sy) == (0, 0) or ((ax > bx) - (ax < bx), (ay > by) - (ay < by)) != (sx, sy):
+        return None
+    k = 1
+    while (cx_ + sx * k, cy_ + sy * k) != (bx, by):          # the focus must be the first entity in line
+        n = Field.cellFromXY(cx_ + sx * k, cy_ + sy * k)
+        if n is None or n.obstacle or not n.empty:
+            return None
+        k += 1
+    land = bcell; x, y = bx, by
+    while (x, y) != (ax, ay):
+        n = Field.cellFromXY(x + sx, y + sy)
+        if n is None or n.obstacle or not n.empty:
+            break
+        x, y = x + sx, y + sy; land = n.id
+    return None if land == bcell else land
 
 
 def grap_ok(c, aim, bcell, it):
@@ -1116,6 +1161,18 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                 apply_item(it, A, B, sim)
                 B['cell'] = tgt; sim['swap'] = False; sim['pull'] = True
                 continue
+            if E_PUSH in it.types:
+                # push (boxing glove): the focus, first in line, slides away from us toward the aimed cell
+                if B['life'] <= 0 or not can_use(it, cell, tgt, sim):
+                    return None
+                land = push_land(cell, tgt, B['cell'])
+                if land is None:
+                    return None
+                sim['tp'] -= it.cost
+                sim['uses'][it.id] = sim['uses'].get(it.id, 0) + 1
+                apply_item(it, A, B, sim)
+                B['cell'] = land; sim['swap'] = False; sim['pull'] = True
+                continue
             if INV_ON and E_PERMUT in it.types:
                 # inversion: the caster and the enemy leek on the target cell swap cells; its enemy-flagged
                 # effects (20% vulnerability, 1 turn) land on it
@@ -1136,7 +1193,9 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                 if B['life'] <= 0:
                     continue               # enemy already dead: execution skips the shot
                 if it.harms and self_hit(it, cell, tgt):
-                    return None
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 b0 = B['life']
                 d_ = apply_item(it, A, B, sim)
                 fc = ff_cost(it, A, cell, tgt) if FF else 0.0
@@ -1147,7 +1206,9 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                     return None            # damage return would kill us on our own turn
             elif bulbs and tgt in bulbs and it.offensive:
                 if it.harms and self_hit(it, cell, tgt):
-                    return None
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 bs = hit.get(tgt)
                 if bs is None:
                     bs = copy_side(bulbs[tgt]); hit[tgt] = bs
@@ -1164,8 +1225,12 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
             elif it.offensive and it.splash:
                 # aimed next to the enemy: the area catches it at reduced power
                 f = in_area(it.area, tgt, B['cell'])
-                if f <= 0 or (it.harms and self_hit(it, cell, tgt)):
+                if f <= 0:
                     return None
+                if it.harms and self_hit(it, cell, tgt):
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 d_ = apply_item(it, A, B, sim, f)
                 fc = ff_cost(it, A, cell, tgt) if FF else 0.0
                 if fc > 0 and fc > FF_MAX * max(1.0, d_) and B['life'] > 0:
@@ -1554,8 +1619,8 @@ def usable_from(cell, tcell, items):
             continue
         if it.los and not los:
             continue
-        if it.splash and in_area(it.area, tcell, cell) > 0:   # the area would hit the caster
-            continue
+        if it.splash and it.maxr > 0 and in_area(it.area, tcell, cell) > 0:   # the area would hit the caster
+            continue           # (range-0 strikes centred on us - devil strike - stay: the simulator prices the self-hit)
         out.append(it)
     return out
 
@@ -2161,6 +2226,9 @@ END_CAP = False        # small ops budget: few end cells per plan, so more plans
 END_CAP_OPS = 2000000
 END_CAP_LOC = 4
 END_CAP_REST = 2
+FFA_HOLD_N = 4    # free-for-all opening hold: applies while more than this many enemy leeks live
+FFA_HOLD_D = 0    # ... no non-killing hit from a cell within this distance of an enemy leek (0 = off; 2 halved our damage on the official tests)
+FFA_HOLD_T = 2    # ... and no non-killing hit at all up to this turn (0 = off); rig 5 fights: 3.80 vs 6.22 live
 EXCH_W = 0       # predicted reply on our life, weighted like the damage we deal now
 HEAL_W = 0.0     # life we heal this turn (net of self-harm, capped at our max), weighted like the damage we deal now.
                  # Round 6 pool (240 fights): missing 80+ HP with bandage ready, enemies cast it on 95-100% of their
@@ -2183,18 +2251,15 @@ def enemy_reply(cx, A1, B1, our_cell):
     if b['life'] <= 0:
         return a, b, b['cell']
     # antidote: an enemy with one ready cleanses with probability anti_p (the field's habit for this much queued
-    # poison, then this enemy's own casts / skips): sure (>= 0.5) -> it casts (poison gone, its TP spent), else the
-    # queued poison is kept at its expected share
-    anti_cost = 0
+    # poison, then this enemy's own casts / skips). Always the expectation: the queued poison is kept at its (1 - p)
+    # share and the reply loses p x the antidote's TP. The old rule (p >= 0.5 -> sure cleanse) wrote off ALL queued
+    # poison past ~700, so stacking more poison scored as a loss (night 4: poison 68 / turn vs the top 20's 152)
+    anti_cost = 0.0
     if cx.b_antidote and b['pf'] > 0:
         pa = anti_p(b['pf'], B0)
-        if pa >= 0.5:
-            it = cx.b_antidote[0]
-            apply_item(it, b, b, {'tp': 0, 'mp': 0})
-            b['groups']['poison'] = 0.0; b['pf'] = 0.0; b['cov'] = None
-            anti_cost = it.cost
-        elif pa > 0:
+        if pa > 0:
             b['groups']['poison'] *= 1.0 - pa; b['pf'] *= 1.0 - pa
+            anti_cost = pa * cx.b_antidote[0].cost
     d_tp = b['groups']['shk_tp'] - B0['groups']['shk_tp']
     d_mp = b['groups']['shk_mp'] - B0['groups']['shk_mp']
     d_str = b['groups']['shk_str'] - B0['groups']['shk_str']
@@ -2367,19 +2432,70 @@ def leaf(cx, A1, B1, our_cell, turn, sig, real=None):
 
 
 # ---- the judge: one position value for every fight ------------------------------------------------------------
-def judge(cx, a, b):
-    """The position from our side (a = us, b = the focus, after the plies): the life lead, queued poison counted as
-    life already lost, over the larger max life - our team against theirs in team fights, against the strongest rival
-    in a free-for-all. Round 13 phase 0 and the ladder (tools/race/judge_offline.py): this ranks outcomes at least as
-    well as every alternative tried (value model, races of 1-30 rounds), and needs no profile or switch."""
-    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0))
-    if FFA_N[0] > 1:
-        rival = max([lv(b)] + [lv(O) for O, _ in cx.others])
-        mx = max([a['max'], b['max']] + [O['max'] for O, _ in cx.others])
-        return 0.5 + 0.5 * (lv(a) - rival) / max(1.0, mx)
-    us = lv(a) + sum(lv(S) for S in cx.allies); them = lv(b) + sum(lv(O) for O, _ in cx.others)
-    mu = a['max'] + sum(S['max'] for S in cx.allies); mt = b['max'] + sum(O['max'] for O, _ in cx.others)
-    return 0.5 + 0.5 * (us - them) / max(1.0, mu, mt)
+def ffa_sides():
+    """Every enemy leek is its own side: a battle royale with 2+ enemy leeks alive. (FFA_N > 1 alone also holds in a
+    team / farmer / war fight once our teammates are dead - the enemies there are still one team. The prod API's
+    team id read 0 for all 10 leeks of a battle-royale rig on 2026-12-01, so the fight type decides.)"""
+    return FFA_N[0] > 1 and CTX.get('type') == T_BR
+
+
+def side_key(S):
+    """The side an enemy fights for: every enemy leek on its own in a battle royale, all enemies together otherwise."""
+    return S['id'] if ffa_sides() else -1
+
+
+def judge(cx, a, b, dead=False):
+    """The position from our side (a = us, b = the focus or None, after the plies), as the expected share of the
+    opposing sides we outlast. Strength of a side = sum over its entities of life (queued poison counted as already
+    lost) x (1 + power / 100); against one side, P(we outlast it) = 0.5 + 0.5 x (our strength - its strength) / the
+    larger full strength. A duel or a team fight has one opposing side: this is P(win) as it always was. A
+    free-for-all has one side per enemy leek (summons do not place): the mean over them is our expected place
+    (dead = the focus leek was just killed: outlasted, 1).
+    Power multiplies every hit (battle royale: +2 a turn, kill = 10 + half the victim's), so with equal kits the race
+    is life x (1 + power); with 0 power everywhere this is the plain life lead. Round 13 phase 0 and the ladder
+    (tools/race/judge_offline.py): the life lead ranks outcomes at least as well as every alternative tried (value
+    model, races of 1-30 rounds). Round 14 warmups 1-2 (2,407 fights, 1.05M pairs of leeks alive together): which
+    of two leeks outlasts the other, life 68.9% right, life x (1 + power / 100) 70.2% (last 2 alive: 63.5 / 77.3%),
+    queued poison off the life +0.5; a kill's power gain fits the engine's own formula (x1-1.5)."""
+    pw = lambda S: 1.0 + max(0.0, S.get('power', 0) or 0) / 100.0
+    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0)) * pw(S)
+    us = lv(a) + sum(lv(S) for S in cx.allies)
+    mu = a['max'] * pw(a) + sum(S['max'] * pw(S) for S in cx.allies)
+    ffa = ffa_sides()
+    grp = {}; gmx = {}
+    for S in ([b] if b is not None else []) + [O for O, _ in cx.others]:
+        if ffa and S.get('bulb'):
+            continue
+        k = side_key(S)
+        gmx[k] = gmx.get(k, 0.0) + S['max'] * pw(S)     # a just-killed focus keeps its full strength in the scale
+        if not (dead and S is b):
+            grp[k] = grp.get(k, 0.0) + lv(S)
+    if not grp:
+        return 1.0
+    sc = max(1.0, mu, max(gmx.values()))
+    if not ffa:
+        return 0.5 + 0.5 * (us - max(grp.values())) / sc
+    tot = sum(0.5 + 0.5 * (us - g) / sc for g in grp.values())
+    n = len(grp)
+    if dead:
+        tot += 1.0; n += 1
+    return tot / n
+
+
+def kill_power(A, V):
+    """Battle royale (engine State.onPlayerDie): the killer gains 10 power (2 for a summon) + half the victim's."""
+    if CTX.get('type') != T_BR:
+        return 0
+    return (2 if V.get('bulb') else 10) + int(max(0, V.get('power', 0) or 0) / 2)
+
+
+def judge_kill(cx, a, V):
+    """Free-for-all: our plan kills the focus V. a = us after the other leeks' threat; the kill's power is ours."""
+    if a['life'] <= 0:
+        # we die this round too: in a battle royale the victim alone placed below us
+        return 1.0 / max(1, FFA_N[0]) if (ffa_sides() and not V.get('bulb')) else 0.0
+    a = copy_side(a); a['power'] = (a.get('power', 0) or 0) + kill_power(a, V)
+    return judge(cx, a, V, dead=not V.get('bulb'))
 
 
 def _leaf(cx, A1, B1, our_cell, turn, real=None):
@@ -2394,10 +2510,14 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
         # cooldowns at the start of our next turn: what our plan and their reply used
         a['rk'] = ready_vec(cx.A0, A1.get('used', frozenset()), 'me')
         b['rk'] = ready_vec(cx.B0, b.get('used', frozenset()), 'op')
-    if b['life'] <= 0:
-        cx.last_reply = A1['life'] - a['life']
-        return 1.0
     oc = our_cell if real is None else real          # after a swap: the cell we really stand on
+    if b['life'] <= 0:
+        # the focus died at the start of its reply (our queued poison): the other leeks still play
+        if FFA_N[0] > 1:
+            oth = others_exact(cx, A1, oc) if EXACT_OTHERS else others_threat(cx, A1, oc)
+            a['life'] -= min(a['life'], oth)
+        cx.last_reply = A1['life'] - a['life']
+        return judge_kill(cx, a, cx.B0) if FFA_N[0] > 1 else 1.0
     oth = others_exact(cx, A1, oc) if EXACT_OTHERS else others_threat(cx, A1, oc)
     if oth > 0:
         a['life'] -= min(a['life'], oth)
@@ -2427,7 +2547,8 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
     if otk:
         w = 1.0
     if (b2['life'] <= 0 and chase) or otk:
-        v_f = CHASE_KILL
+        # with other enemies left a kill is valued by the judge (power gained, victim outlasted), never as a win
+        v_f = judge_kill(cx, a2, cx.B0) if FFA_N[0] > 1 else CHASE_KILL
     else:
         # outside chase mode a follow-up "kill" is optimistic: clamp at 1 HP
         if b2['life'] <= 0:
@@ -2966,6 +3087,40 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                         att = pack(c, aim, offensive, left, weapon0, vals, 'ratio')
                         if att:
                             add(pre + mv(c) + [('use', gp, aim)] + at(att, aim), 'grap')
+    if offensive:
+        # push (boxing glove) first: from a cell in line with the focus, aimed past it, it slides away from us (out of
+        # its melee / short range), then the best pack on its landing cell, or nothing (the shields / leftover spend)
+        for ps in [it for it in items if E_PUSH in it.types and it.current_cooldown() == 0 and it.cost <= tp0][:1]:
+            n_p = 0; ex_, ey_ = cxy(ecell)
+            for c in sorted(reach, key=lambda x: (reach[x], x)):
+                if n_p >= GRAP_CELLS or over(0.5):
+                    break
+                qx, qy = cxy(c)
+                if not (qx == ex_ or qy == ey_) or c == ecell:
+                    continue
+                sx = (ex_ > qx) - (ex_ < qx); sy = (ey_ > qy) - (ey_ < qy)
+                land = None; aim_ = None
+                for k in range(ps.maxr, ps.minr - 1, -1):          # the farthest aim in range past the focus
+                    if k <= abs(ex_ - qx) + abs(ey_ - qy):
+                        break                      # the aim must lie past the focus
+                    n = Field.cellFromXY(qx + sx * k, qy + sy * k)
+                    if n is None:
+                        continue
+                    l_ = push_land(c, n.id, ecell)
+                    if l_ is not None:
+                        land, aim_ = l_, n.id
+                        break
+                if land is None:
+                    continue
+                n_p += 1
+                for gi, pre in enumerate(prefixes[:2]):
+                    left = tp0 - pre_costs[gi] - ps.cost
+                    if left < 0:
+                        continue
+                    add(pre + mv(c) + [('use', ps, aim_)], 'push')
+                    att = pack(c, land, offensive, left, weapon0, vals, 'ratio') if left > 0 else None
+                    if att:
+                        add(pre + mv(c) + [('use', ps, aim_)] + at(att, land), 'push')
     if INV_ON and offensive:
         # inversion first (4 TP: swap + 20% vulnerability on the focus), then the best pack with the TP left; after
         # the swap we stand on the target's cell and it stands on ours, so the pack built for c -> target is cast back
@@ -3250,6 +3405,14 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     def score_end(e, plan, r, sigb, is_setup, prep, lasting, healable, self_lost):
         """Value of `plan` ending on cell e (None: not a legal / allowed end); books the result in acc / cx."""
         A1, B1, c1, dealt, sim = r
+        if FFA_N[0] > FFA_HOLD_N and dealt > 0 and B1['life'] > 0:
+            # free-for-all opening: while many leeks live, no hit that does not kill from a cell next to an enemy leek
+            # (tournament 14 warm-up 1: we hit first on turn 1.9 - axe dives - from 5.3 cells and drew 0.33 hitters
+            # a turn, the leeks placed 1-3 hit first on turn 3.1-3.5 from 6+ cells and drew 0.19-0.20)
+            if FFA_HOLD_T and t <= FFA_HOLD_T:
+                return None
+            if FFA_HOLD_D and min([dist(c1, B1['cell'])] + [dist(c1, O['cell']) for O, _ in cx.others]) <= FFA_HOLD_D:
+                return None
         de = dist(e, B1['cell'])
         if is_setup and de > setup_reach:
             return None            # a setup turn must leave the detonation reachable next turn
@@ -3369,7 +3532,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
         healable = 0.0 if B1.get('unheal') else min(dealt, cx.b_heal_next)
         self_lost = max(0.0, A['life'] - A1['life'])
         n_end = 0; pbest = None
-        if groups[gi] in ('jump', 'flee', 'inv', 'grap'):
+        if groups[gi] in ('jump', 'flee', 'inv', 'grap', 'push'):
             # after a swap the reply is mirrored from the cell we cast from: only a kill may walk on
             ends = [c1] + (jump_ends(cx, c1, sim['mp'], B1['cell']) if sim['mp'] > 0 and (B1['life'] <= 0 or not sim.get('swap')) else [])
         else:
@@ -5969,7 +6132,7 @@ LEEK_NAMES = {'GTGabi': 'gt', 'Payou': 'payou'}   # fallback when leekID is unre
 PROFILE_ALIAS = {'gtgabi': 'gt', 'ait_r5': 'ait', 'r5': 'ait', 'ladder': 'main'}
 PROFILES = {
     # -- mode layer: garden fights of MODE_TYPES (tools/v10_modes.py MODE_SW, ladder files since 2026-11-26)
-    'mode': {'AIR_SWING': True, 'CHEST_W': 4.0, 'CHIP_AIM': True, 'COLD_FRAC': 0.60, 'EXACT_OTHERS': 2, 'FF': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True, 'HEAL_TARGET': True, 'HUNT_N': 3, 'INV_ON': True, 'JUMP_REACH': True, 'KILL_POW': 1.0, 'MULTI_TARGET': 0, 'RAW_HEAL': True, 'SELF_ORDER': True, 'SUMMONS': True, 'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 40, 'TUR_LATE': 20, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
+    'mode': {'AIR_SWING': True, 'CHEST_W': 4.0, 'CHIP_AIM': True, 'COLD_FRAC': 0.60, 'EXACT_OTHERS': 2, 'FF': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True, 'HEAL_TARGET': True, 'HUNT_N': 3, 'INV_ON': True, 'JUMP_REACH': True, 'MULTI_TARGET': 0, 'RAW_HEAL': True, 'SELF_ORDER': True, 'SUMMONS': True, 'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 40, 'TUR_LATE': 20, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
     # garden team fights: level-100 turret (10,000 life, STR 4,000) - turret focus not validated there, stays off
     'mode_2': {'TURRET_W': 1.0, 'TUR_FORCE': 0, 'TUR_LATE': 9999, 'TUR_WALK': False},
     # -- AI tournament layer (imposed builds): round 5 = V10/ab/ait_r5c.py, used for every tournament shape
@@ -5977,7 +6140,7 @@ PROFILES = {
             'CHEST_W': 0, 'CHIP_AIM': True, 'COLD_FRAC': 0.6, 'DRIP_FIRST': True, 'DRIP_NEAR': 8, 'DRIP_SUP': True,
             'EXACT_OTHERS': 2, 'FF': True, 'FF_HEAL': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True,
             'GRAP_MIN_D': 2, 'HEAL_TARGET': True, 'HEAL_WPN': True, 'HEAL_WPN_WIS': 0, 'HUNT_N': 3, 'INV_ON': True,
-            'JUMP_REACH': True, 'KILL_POW': 1.0, 'MULTI_TARGET': 0, 'POIS_K': 1.0, 'RAW_HEAL': True,
+            'JUMP_REACH': True, 'MULTI_TARGET': 0, 'POIS_K': 1.0, 'RAW_HEAL': True,
             'SELF_ORDER': True, 'SUMMONS': True, 'SUMMON_W': True, 'SUM_PRE': True, 'SUM_PRE_D': 14,
             'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 0, 'TUR_LATE': 20,
             'TUR_NEAR': True, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
@@ -6568,6 +6731,14 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     targets = [enemy] + sorted([x for x in Fight.getAliveEnemies() if x.summoned and x.cell is not None],
                                key=lambda x: me().distance(x) or 99)
     attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si and not i.heals_target and not (COVID_HOLD and i.id in HOLD_IDS)], key=lambda i: -i.cost)
+    try:                                 # free-for-all opening hold (FFA_HOLD_*): the leftover TP fires no more than the plan may
+        if FFA_N[0] > FFA_HOLD_N and m.cell is not None:
+            near_ = min([dist(m.cell.id, x.cell.id) for x in Fight.getAliveEnemies()
+                         if not x.summoned and x.cell is not None] or [99])
+            if (FFA_HOLD_T and Fight.turn <= FFA_HOLD_T) or (FFA_HOLD_D and near_ <= FFA_HOLD_D):
+                attacks = []
+    except Exception:
+        pass
     if LEFTOVER_NET:
         st_ = 1 + max(0, m.strength or 0) / 100.0; mg_ = 1 + max(0, m.magic or 0) / 100.0; nm_ = {}
         attacks = sorted(attacks, key=lambda i: -(leftover_net(i, enemy, st_, mg_, nm_) / max(1, i.cost)))
@@ -6770,6 +6941,10 @@ SUM_PRE_D = 14          # ... with an enemy leek within this many cells
 SUM_PRE_CHIPS = ('lightning_bulb',)
 BULB_COLLAR = True      # collar (WIS) on our bulbs: only for healing bulbs
 SUMMON_BASE = ('fire_bulb', 'iced_bulb', 'rocky_bulb')
+# healing summons (round 2 of week 2 = tournament 14, free-for-all: healer_bulb 14 TP cd 7 is the kit's only lasting heal;
+# its bandage / cure / drip / vaccine heal ~150-190 a turn at level 177): summoned before the plan whenever ready, on
+# the free cell farthest from the enemy leeks; heal_bulb_ai heals our leek and keeps within heal range of it
+HEAL_SUMMONS = ('healer_bulb',)
 SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())        # corn left out: a plant next to us walled us in on tight maps
 # chilli_pepper (round 13 kit, 10 TP, cd 8): a rooted 650-life summon (piquant 1-3 no LoS, capsaicin = blast around
 # itself + poison). Round 13 night 1 (2,043 fights): no pepper ever acted, yet sides that cast one scored higher at equal
@@ -6858,6 +7033,75 @@ def bulb_ai():
             pass
 
 
+def _heal_chips(m):
+    out = []
+    for c in (m.chips or []):
+        try:
+            ty = [f.type for f in (c.features or [])]
+            if 2 in ty and 1 not in ty and 13 not in ty:
+                out.append(c)
+        except Exception:
+            pass
+    return out
+
+
+def heal_bulb_ai():
+    """Healing bulbs: heal our leek (the summoner; the most hurt non-summon ally) - heal over time whenever ready, the
+    others while it misses life, dearest first; walks to stay within 4 cells of it on the cell farthest from the enemy
+    leeks; what is left heals the bulb itself."""
+    try:
+        m = me()
+        if m.cell is None:
+            return
+        heals = sorted(_heal_chips(m), key=lambda c: -(c.cost or 0))
+        owners = [a for a in Fight.getAliveAllies() if not a.summoned and a.cell is not None and (a.life or 0) > 0]
+        foes = [e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0 and not e.summoned]
+
+        def cast_on(t, need):
+            for ch in heals:
+                hot = any((f.turns or 0) > 0 for f in (ch.features or []))
+                for _ in range(3):
+                    try:
+                        if (ch.currentCooldown or 0) > 0 or (me().tp or 0) < (ch.cost or 99):
+                            break
+                        if not hot and ((t.maxLife or 1) - (t.life or 0)) < need:
+                            break
+                        if not me().canUseChip(ch, t) or not ok(me().useChip(ch, t)):
+                            break
+                    except Exception:
+                        break
+
+        if owners:
+            o = min(owners, key=lambda a: (a.life or 0) / max(1, a.maxLife or 1))
+            if dist(m.cell.id, o.cell.id) > 4 and (me().mp or 0) > 0:
+                try:
+                    me().moveToward(o.cell, max(0, min(me().mp or 0, dist(m.cell.id, o.cell.id) - 3)))
+                except Exception:
+                    pass
+            cast_on(o, 40)
+            if (me().mp or 0) > 0:          # the cell within 4 of our leek farthest from every enemy leek
+                rc = reachable(me().cell.id, me().mp or 0)
+                best = None
+                for c, st in rc.items():
+                    if dist(c, o.cell.id) > 4 or c == o.cell.id:
+                        continue
+                    k = min([dist(c, e.cell.id) for e in foes] or [99])
+                    if best is None or k > best[0]:
+                        best = (k, c)
+                if best is not None and best[1] != me().cell.id:
+                    try:
+                        me().moveToward(Cell.get(best[1]))
+                    except Exception:
+                        pass
+            cast_on(o, 40)
+        cast_on(me(), 60)
+    except Exception as ex:
+        try:
+            log('V10 heal bulb error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        except Exception:
+            pass
+
+
 def pepper_ai():
     """chilli_pepper turn (rooted): capsaicin (blast around itself) with an enemy leek within 3, then piquant (1-3,
     no line of sight) on the nearest enemy, leeks before summons, while TP lasts."""
@@ -6895,13 +7139,15 @@ def pepper_ai():
             pass
 
 
-def summon_phase(enemy):
-    """Summon what is ready (the free cell nearest the enemy), then the summon-only buffs on our best attack bulb."""
+def summon_phase(enemy, only=None):
+    """Summon what is ready (attack bulbs: the free cell nearest the enemy; healing bulbs: the one farthest from every
+    enemy leek), then the summon-only buffs on our best attack bulb."""
     m = me(); trace = []
     if m.cell is None or enemy is None or not alive(enemy) or enemy.cell is None:
         return ''
     chips = my_chips(); ec = enemy.cell.id
-    for n in SUMMON_CHIPS:
+    fcells = [e.cell.id for e in Fight.getAliveEnemies() if not e.summoned and e.cell is not None and (e.life or 0) > 0] or [ec]
+    for n in (only if only is not None else SUMMON_CHIPS + HEAL_SUMMONS):
         ch = chips.get(n)
         if ch is None or (ch.currentCooldown or 0) > 0 or (ch.cost or 99) > (m.tp or 0):
             continue
@@ -6915,9 +7161,9 @@ def summon_phase(enemy):
                 c = cell_at(x + dx, y + dy)
                 if c is None or c.obstacle or not c.empty:
                     continue
-                cand.append((dist(c.id, ec), c.id, c))
+                cand.append((-min(dist(c.id, f) for f in fcells) if n in HEAL_SUMMONS else dist(c.id, ec), c.id, c))
         cand.sort(key=lambda t: (t[0], t[1]))
-        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else bulb_ai
+        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else heal_bulb_ai if n in HEAL_SUMMONS else bulb_ai
         for _, _, c in cand[:14]:
             try:
                 if not m.canUseChipOnCell(ch, c):
@@ -6955,10 +7201,18 @@ def summon_pre(enemy):
     """SUM_PRE: an attack bulb that is ready is summoned before the plan (it costs most of our TP)."""
     pep = PEPPER and (Fight.turn <= PEP_TURNS or (PEP_NEAR > 0 and enemy is not None and enemy.cell is not None
                                                   and me().cell is not None and dist(me().cell.id, enemy.cell.id) <= PEP_NEAR))
-    if not (SUM_PRE or pep) or enemy is None:
+    if enemy is None:
         return ''
     try:
         m = me(); chips = my_chips()
+        hs = [n for n in HEAL_SUMMONS if SUMMONS and chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
+              and (chips[n].cost or 99) <= (m.tp or 0)]
+        if hs and m.cell is not None:
+            s = summon_phase(enemy, only=hs)
+            if s:
+                return ' | presum: ' + s
+        if not (SUM_PRE or pep):
+            return ''
         pre = (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if pep else ())
         ready = [n for n in pre if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
                  and (chips[n].cost or 99) <= (m.tp or 0)]
@@ -6974,9 +7228,50 @@ def summon_pre(enemy):
         return ''
 
 
+def bulb_care():
+    """TP left after the plan: the ally-only chips our kit cannot cast on itself (rampart: relative shield, loam:
+    vitality; min range >= 1) on our healing bulb - it keeps healing us only while it lives. The free-for-all winners
+    of tournament 14 warm-up 1 cast rampart 0.6 / loam 0.5 per 10 turns; ally support is off without a leek ally."""
+    m = me(); out = []
+    try:
+        if m.cell is None:
+            return ''
+        bl = [a for a in Fight.getAliveAllies() if a.summoned and a.id != m.id and a.cell is not None and (a.life or 0) > 0
+              and any(n in HEAL_SUMMONS for n in [getattr(a, 'name', '') or ''])]
+        if not bl:
+            bl = [a for a in Fight.getAliveAllies() if a.summoned and a.id != m.id and a.cell is not None and (a.life or 0) > 0
+                  and _heal_chips(a)]
+        if not bl:
+            return ''
+        b = min(bl, key=lambda a: (a.life or 0) / max(1, a.maxLife or 1))
+        for c in (m.chips or []):
+            try:
+                it = Item(c, False, m.id)
+            except Exception:
+                continue
+            if (c.minRange or 0) < 1 or not it.types or (it.types & OFFENSIVE) or (it.types & MOVE_EFFECTS):
+                continue
+            if not (it.types & {E_REL_SHIELD, E_VITALITY}):
+                continue
+            if (c.currentCooldown or 0) > 0 or (m.tp or 0) < (c.cost or 99):
+                continue
+            if E_VITALITY in it.types and not (it.types & {E_REL_SHIELD}) and (b.life or 0) >= 0.8 * (b.maxLife or 1):
+                continue
+            try:
+                if m.canUseChip(c, b) and ok(m.useChip(c, b)):
+                    out.append('%s>bulb' % (c.name or '?')[:6])
+            except Exception:
+                pass
+    except Exception as ex:
+        log('V10 bulb care error ' + type(ex).__name__ + ': ' + str(ex)[:120])
+    return ' '.join(out)
+
+
 def summon_try(enemy):
     try:
         s = summon_phase(enemy)
+        c = bulb_care()
+        s = (s + ' ' + c).strip()
         return (' | sum: ' + s) if s else ''
     except Exception as ex:
         log('V10 summon error ' + type(ex).__name__ + ': ' + str(ex)[:200])
@@ -7451,7 +7746,6 @@ def air_swing(used):
 
 
 E_PERMUT = 11          # inversion: caster and target swap cells
-KILL_POW = 0         # free-for-all: kill value = KILL_POW x (10 + victim's power / 2) / (100 + our power); 0 = flat FFA_KILL
 TELE_KILL = False       # teleportation ready: an enemy leek out of walking reach that teleport + one item kills becomes the focus
 TELE_FLEE = False       # in danger: heal / shield chips, then teleport to the cell farthest from every enemy leek
 FLEE_LIFE = 0.35       # ... when our life - what they can deal on our cell next turn < this share of our max life
@@ -7460,14 +7754,6 @@ FLEE_CELLS = 3
 INV_ON = False          # inversion (swap + vulnerability on the focus) as the opener of an attack
 INV_CELLS = 6          # attack cells tried for it
 JUMP_END_SCAN = 30
-
-
-def kill_bonus(A1, B0):
-    """Free-for-all: what killing B0 gives us (+10 power and half of its power, for the rest of the fight), as a
-    share of our damage multiplier."""
-    if KILL_POW <= 0:
-        return FFA_KILL
-    return KILL_POW * (10.0 + 0.5 * max(0.0, B0.get('power', 0) or 0)) / (100.0 + max(0.0, A1.get('power', 0) or 0))
 
 
 def jump_ends(cx, c1, mp, bcell):
@@ -7535,32 +7821,19 @@ def tele_kill_target(A, B, enemy, theirs, m):
 
 
 FFA = False             # free-for-all scoring while 2+ enemy leeks are alive and we have no allied leek
-FFA_KILL = 0.15        # a kill in a free-for-all: the power it gives (+10 and half of the victim's)
 FFA_POW = 1.0          # weight of the duel against the focus = 1 / n ** FFA_POW (n = enemy leeks alive)
 FFA_N = [1]            # this turn: enemy leeks alive when the free-for-all scoring is on, else 1
 FFA_W = [1.0]          # this turn: weight of the duel value
 
 
-def ffa_self(a, b, turn, d, los, key=None):
-    """Our own state as a value: the judge against `b` put back at full life (the next opponent)."""
-    bu = copy_side(b); bu['life'] = bu['max']; bu['pf'] = 0.0
-    return judge(LAST_CX, a, bu)
-
-
 def ffa_kill(cx, A1, e, t):
-    """Free-for-all, our plan kills the focus: the kill itself + our own state on end cell e after what the other
-    enemy leeks can do to it (the dead focus at full life stands in for the next opponent)."""
+    """Free-for-all, our plan kills the focus: the judge after what the other enemy leeks can do to us on end cell
+    e, with the kill's power ours and the victim outlasted."""
     a = copy_side(A1)
     oth = others_exact(cx, A1, e) if EXACT_OTHERS else others_threat(cx, A1, e)
     cx.last_reply = min(a['life'], oth)
     a['life'] -= oth
-    kb = kill_bonus(A1, cx.B0)
-    if a['life'] <= 0:
-        return min(kb, FFA_KILL)       # a kill before we die: one place, no more
-    d = 99
-    for O, _ in cx.others:
-        d = min(d, dist(e, O['cell']))
-    return kb + FFA_W[0] + (1.0 - FFA_W[0]) * ffa_self(a, cx.B0, t, d, True)
+    return judge_kill(cx, a, cx.B0)
 
 
 LAMA = [False]             # lama() once per fight, with leftover TP only (cosmetic, 1 TP)
@@ -7624,7 +7897,7 @@ def turn():
             if sup_pre:
                 _GEO.clear(); _GEO_E.clear()
                 ALLY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in mine if x.id != me().id and x.cell is not None]
-        if (SUM_PRE or PEPPER) and not boss:
+        if (SUM_PRE or PEPPER or SUMMONS) and not boss:
             _sp = summon_pre(enemy)
             if _sp:
                 sup_pre += _sp
@@ -7728,8 +8001,8 @@ def turn():
         k_search = cpu_ms()
         cxl = LAST_CX
         if FFA_N[0] > 1:
-            log('V10B T%d free-for-all n %d w %.2f | power %d, focus %s power %d life %d, kill worth %.2f' % (
-                Fight.turn, FFA_N[0], FFA_W[0], A.get('power', 0), enemy.name, B.get('power', 0), B['life'], kill_bonus(A, B)))
+            log('V10B T%d free-for-all n %d w %.2f | power %d, focus %s power %d life %d, kill gives %d power' % (
+                Fight.turn, FFA_N[0], FFA_W[0], A.get('power', 0), enemy.name, B.get('power', 0), B['life'], kill_power(A, B)))
         if cxl is not None and cxl.n_exact:
             log('V10E T%d stop %d exact replies %d on %d enemies, %d cells' % (Fight.turn, OPS_STOP, cxl.n_exact, len(cxl.ocx), len(cxl.oex)))
         if cxl is not None and (cxl.n_wide or mt_note):

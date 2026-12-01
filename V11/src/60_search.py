@@ -365,8 +365,8 @@ def usable_from(cell, tcell, items):
             continue
         if it.los and not los:
             continue
-        if it.splash and in_area(it.area, tcell, cell) > 0:   # the area would hit the caster
-            continue
+        if it.splash and it.maxr > 0 and in_area(it.area, tcell, cell) > 0:   # the area would hit the caster
+            continue           # (range-0 strikes centred on us - devil strike - stay: the simulator prices the self-hit)
         out.append(it)
     return out
 
@@ -972,6 +972,9 @@ END_CAP = False        # small ops budget: few end cells per plan, so more plans
 END_CAP_OPS = 2000000
 END_CAP_LOC = 4
 END_CAP_REST = 2
+FFA_HOLD_N = 4    # free-for-all opening hold: applies while more than this many enemy leeks live
+FFA_HOLD_D = 0    # ... no non-killing hit from a cell within this distance of an enemy leek (0 = off; 2 halved our damage on the official tests)
+FFA_HOLD_T = 2    # ... and no non-killing hit at all up to this turn (0 = off); rig 5 fights: 3.80 vs 6.22 live
 EXCH_W = 0       # predicted reply on our life, weighted like the damage we deal now
 HEAL_W = 0.0     # life we heal this turn (net of self-harm, capped at our max), weighted like the damage we deal now.
                  # Round 6 pool (240 fights): missing 80+ HP with bandage ready, enemies cast it on 95-100% of their
@@ -994,18 +997,15 @@ def enemy_reply(cx, A1, B1, our_cell):
     if b['life'] <= 0:
         return a, b, b['cell']
     # antidote: an enemy with one ready cleanses with probability anti_p (the field's habit for this much queued
-    # poison, then this enemy's own casts / skips): sure (>= 0.5) -> it casts (poison gone, its TP spent), else the
-    # queued poison is kept at its expected share
-    anti_cost = 0
+    # poison, then this enemy's own casts / skips). Always the expectation: the queued poison is kept at its (1 - p)
+    # share and the reply loses p x the antidote's TP. The old rule (p >= 0.5 -> sure cleanse) wrote off ALL queued
+    # poison past ~700, so stacking more poison scored as a loss (night 4: poison 68 / turn vs the top 20's 152)
+    anti_cost = 0.0
     if cx.b_antidote and b['pf'] > 0:
         pa = anti_p(b['pf'], B0)
-        if pa >= 0.5:
-            it = cx.b_antidote[0]
-            apply_item(it, b, b, {'tp': 0, 'mp': 0})
-            b['groups']['poison'] = 0.0; b['pf'] = 0.0; b['cov'] = None
-            anti_cost = it.cost
-        elif pa > 0:
+        if pa > 0:
             b['groups']['poison'] *= 1.0 - pa; b['pf'] *= 1.0 - pa
+            anti_cost = pa * cx.b_antidote[0].cost
     d_tp = b['groups']['shk_tp'] - B0['groups']['shk_tp']
     d_mp = b['groups']['shk_mp'] - B0['groups']['shk_mp']
     d_str = b['groups']['shk_str'] - B0['groups']['shk_str']
@@ -1178,19 +1178,70 @@ def leaf(cx, A1, B1, our_cell, turn, sig, real=None):
 
 
 # ---- the judge: one position value for every fight ------------------------------------------------------------
-def judge(cx, a, b):
-    """The position from our side (a = us, b = the focus, after the plies): the life lead, queued poison counted as
-    life already lost, over the larger max life - our team against theirs in team fights, against the strongest rival
-    in a free-for-all. Round 13 phase 0 and the ladder (tools/race/judge_offline.py): this ranks outcomes at least as
-    well as every alternative tried (value model, races of 1-30 rounds), and needs no profile or switch."""
-    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0))
-    if FFA_N[0] > 1:
-        rival = max([lv(b)] + [lv(O) for O, _ in cx.others])
-        mx = max([a['max'], b['max']] + [O['max'] for O, _ in cx.others])
-        return 0.5 + 0.5 * (lv(a) - rival) / max(1.0, mx)
-    us = lv(a) + sum(lv(S) for S in cx.allies); them = lv(b) + sum(lv(O) for O, _ in cx.others)
-    mu = a['max'] + sum(S['max'] for S in cx.allies); mt = b['max'] + sum(O['max'] for O, _ in cx.others)
-    return 0.5 + 0.5 * (us - them) / max(1.0, mu, mt)
+def ffa_sides():
+    """Every enemy leek is its own side: a battle royale with 2+ enemy leeks alive. (FFA_N > 1 alone also holds in a
+    team / farmer / war fight once our teammates are dead - the enemies there are still one team. The prod API's
+    team id read 0 for all 10 leeks of a battle-royale rig on 2026-12-01, so the fight type decides.)"""
+    return FFA_N[0] > 1 and CTX.get('type') == T_BR
+
+
+def side_key(S):
+    """The side an enemy fights for: every enemy leek on its own in a battle royale, all enemies together otherwise."""
+    return S['id'] if ffa_sides() else -1
+
+
+def judge(cx, a, b, dead=False):
+    """The position from our side (a = us, b = the focus or None, after the plies), as the expected share of the
+    opposing sides we outlast. Strength of a side = sum over its entities of life (queued poison counted as already
+    lost) x (1 + power / 100); against one side, P(we outlast it) = 0.5 + 0.5 x (our strength - its strength) / the
+    larger full strength. A duel or a team fight has one opposing side: this is P(win) as it always was. A
+    free-for-all has one side per enemy leek (summons do not place): the mean over them is our expected place
+    (dead = the focus leek was just killed: outlasted, 1).
+    Power multiplies every hit (battle royale: +2 a turn, kill = 10 + half the victim's), so with equal kits the race
+    is life x (1 + power); with 0 power everywhere this is the plain life lead. Round 13 phase 0 and the ladder
+    (tools/race/judge_offline.py): the life lead ranks outcomes at least as well as every alternative tried (value
+    model, races of 1-30 rounds). Round 14 warmups 1-2 (2,407 fights, 1.05M pairs of leeks alive together): which
+    of two leeks outlasts the other, life 68.9% right, life x (1 + power / 100) 70.2% (last 2 alive: 63.5 / 77.3%),
+    queued poison off the life +0.5; a kill's power gain fits the engine's own formula (x1-1.5)."""
+    pw = lambda S: 1.0 + max(0.0, S.get('power', 0) or 0) / 100.0
+    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0)) * pw(S)
+    us = lv(a) + sum(lv(S) for S in cx.allies)
+    mu = a['max'] * pw(a) + sum(S['max'] * pw(S) for S in cx.allies)
+    ffa = ffa_sides()
+    grp = {}; gmx = {}
+    for S in ([b] if b is not None else []) + [O for O, _ in cx.others]:
+        if ffa and S.get('bulb'):
+            continue
+        k = side_key(S)
+        gmx[k] = gmx.get(k, 0.0) + S['max'] * pw(S)     # a just-killed focus keeps its full strength in the scale
+        if not (dead and S is b):
+            grp[k] = grp.get(k, 0.0) + lv(S)
+    if not grp:
+        return 1.0
+    sc = max(1.0, mu, max(gmx.values()))
+    if not ffa:
+        return 0.5 + 0.5 * (us - max(grp.values())) / sc
+    tot = sum(0.5 + 0.5 * (us - g) / sc for g in grp.values())
+    n = len(grp)
+    if dead:
+        tot += 1.0; n += 1
+    return tot / n
+
+
+def kill_power(A, V):
+    """Battle royale (engine State.onPlayerDie): the killer gains 10 power (2 for a summon) + half the victim's."""
+    if CTX.get('type') != T_BR:
+        return 0
+    return (2 if V.get('bulb') else 10) + int(max(0, V.get('power', 0) or 0) / 2)
+
+
+def judge_kill(cx, a, V):
+    """Free-for-all: our plan kills the focus V. a = us after the other leeks' threat; the kill's power is ours."""
+    if a['life'] <= 0:
+        # we die this round too: in a battle royale the victim alone placed below us
+        return 1.0 / max(1, FFA_N[0]) if (ffa_sides() and not V.get('bulb')) else 0.0
+    a = copy_side(a); a['power'] = (a.get('power', 0) or 0) + kill_power(a, V)
+    return judge(cx, a, V, dead=not V.get('bulb'))
 
 
 def _leaf(cx, A1, B1, our_cell, turn, real=None):
@@ -1205,10 +1256,14 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
         # cooldowns at the start of our next turn: what our plan and their reply used
         a['rk'] = ready_vec(cx.A0, A1.get('used', frozenset()), 'me')
         b['rk'] = ready_vec(cx.B0, b.get('used', frozenset()), 'op')
-    if b['life'] <= 0:
-        cx.last_reply = A1['life'] - a['life']
-        return 1.0
     oc = our_cell if real is None else real          # after a swap: the cell we really stand on
+    if b['life'] <= 0:
+        # the focus died at the start of its reply (our queued poison): the other leeks still play
+        if FFA_N[0] > 1:
+            oth = others_exact(cx, A1, oc) if EXACT_OTHERS else others_threat(cx, A1, oc)
+            a['life'] -= min(a['life'], oth)
+        cx.last_reply = A1['life'] - a['life']
+        return judge_kill(cx, a, cx.B0) if FFA_N[0] > 1 else 1.0
     oth = others_exact(cx, A1, oc) if EXACT_OTHERS else others_threat(cx, A1, oc)
     if oth > 0:
         a['life'] -= min(a['life'], oth)
@@ -1238,7 +1293,8 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
     if otk:
         w = 1.0
     if (b2['life'] <= 0 and chase) or otk:
-        v_f = CHASE_KILL
+        # with other enemies left a kill is valued by the judge (power gained, victim outlasted), never as a win
+        v_f = judge_kill(cx, a2, cx.B0) if FFA_N[0] > 1 else CHASE_KILL
     else:
         # outside chase mode a follow-up "kill" is optimistic: clamp at 1 HP
         if b2['life'] <= 0:
@@ -1777,6 +1833,40 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                         att = pack(c, aim, offensive, left, weapon0, vals, 'ratio')
                         if att:
                             add(pre + mv(c) + [('use', gp, aim)] + at(att, aim), 'grap')
+    if offensive:
+        # push (boxing glove) first: from a cell in line with the focus, aimed past it, it slides away from us (out of
+        # its melee / short range), then the best pack on its landing cell, or nothing (the shields / leftover spend)
+        for ps in [it for it in items if E_PUSH in it.types and it.current_cooldown() == 0 and it.cost <= tp0][:1]:
+            n_p = 0; ex_, ey_ = cxy(ecell)
+            for c in sorted(reach, key=lambda x: (reach[x], x)):
+                if n_p >= GRAP_CELLS or over(0.5):
+                    break
+                qx, qy = cxy(c)
+                if not (qx == ex_ or qy == ey_) or c == ecell:
+                    continue
+                sx = (ex_ > qx) - (ex_ < qx); sy = (ey_ > qy) - (ey_ < qy)
+                land = None; aim_ = None
+                for k in range(ps.maxr, ps.minr - 1, -1):          # the farthest aim in range past the focus
+                    if k <= abs(ex_ - qx) + abs(ey_ - qy):
+                        break                      # the aim must lie past the focus
+                    n = Field.cellFromXY(qx + sx * k, qy + sy * k)
+                    if n is None:
+                        continue
+                    l_ = push_land(c, n.id, ecell)
+                    if l_ is not None:
+                        land, aim_ = l_, n.id
+                        break
+                if land is None:
+                    continue
+                n_p += 1
+                for gi, pre in enumerate(prefixes[:2]):
+                    left = tp0 - pre_costs[gi] - ps.cost
+                    if left < 0:
+                        continue
+                    add(pre + mv(c) + [('use', ps, aim_)], 'push')
+                    att = pack(c, land, offensive, left, weapon0, vals, 'ratio') if left > 0 else None
+                    if att:
+                        add(pre + mv(c) + [('use', ps, aim_)] + at(att, land), 'push')
     if INV_ON and offensive:
         # inversion first (4 TP: swap + 20% vulnerability on the focus), then the best pack with the TP left; after
         # the swap we stand on the target's cell and it stands on ours, so the pack built for c -> target is cast back
@@ -2061,6 +2151,14 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     def score_end(e, plan, r, sigb, is_setup, prep, lasting, healable, self_lost):
         """Value of `plan` ending on cell e (None: not a legal / allowed end); books the result in acc / cx."""
         A1, B1, c1, dealt, sim = r
+        if FFA_N[0] > FFA_HOLD_N and dealt > 0 and B1['life'] > 0:
+            # free-for-all opening: while many leeks live, no hit that does not kill from a cell next to an enemy leek
+            # (tournament 14 warm-up 1: we hit first on turn 1.9 - axe dives - from 5.3 cells and drew 0.33 hitters
+            # a turn, the leeks placed 1-3 hit first on turn 3.1-3.5 from 6+ cells and drew 0.19-0.20)
+            if FFA_HOLD_T and t <= FFA_HOLD_T:
+                return None
+            if FFA_HOLD_D and min([dist(c1, B1['cell'])] + [dist(c1, O['cell']) for O, _ in cx.others]) <= FFA_HOLD_D:
+                return None
         de = dist(e, B1['cell'])
         if is_setup and de > setup_reach:
             return None            # a setup turn must leave the detonation reachable next turn
@@ -2180,7 +2278,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
         healable = 0.0 if B1.get('unheal') else min(dealt, cx.b_heal_next)
         self_lost = max(0.0, A['life'] - A1['life'])
         n_end = 0; pbest = None
-        if groups[gi] in ('jump', 'flee', 'inv', 'grap'):
+        if groups[gi] in ('jump', 'flee', 'inv', 'grap', 'push'):
             # after a swap the reply is mirrored from the cell we cast from: only a kill may walk on
             ends = [c1] + (jump_ends(cx, c1, sim['mp'], B1['cell']) if sim['mp'] > 0 and (B1['life'] <= 0 or not sim.get('swap')) else [])
         else:

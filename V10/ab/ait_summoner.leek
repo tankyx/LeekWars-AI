@@ -1,0 +1,115 @@
+// AI tournament 7 round 1 build: simple summoner (local test opponent, not for upload).
+// T1 iced bulb + corn, T2 rocky bulb, then ferocity + whip on the strongest bulb every turn, rest of the TP on the enemy.
+
+function sortedByCost(chips) {
+	return arraySort(chips, function(a, b) { return getChipCost(b) - getChipCost(a); });
+}
+
+function bulbTurn() {
+	var e = getNearestEnemy();
+	if (e == null) { return; }
+	var me = getEntity();
+	var chips = sortedByCost(getChips());
+	for (var pass = 0; pass < 2; pass++) {
+		for (var c in chips) {
+			var effs = getChipEffects(c);
+			if (count(effs) == 0) { continue; }
+			var t = effs[0][0];
+			if (t != EFFECT_DAMAGE && t != EFFECT_POISON) { continue; }
+			var guard = 0;
+			while (guard < 4 && getCooldown(c) == 0 && getTP() >= getChipCost(c) && canUseChip(c, e)) {
+				var r = useChip(c, e);
+				guard++;
+				if (r != USE_SUCCESS && r != USE_CRITICAL) { break; }
+			}
+		}
+		if (pass == 0) { moveToward(e); }
+	}
+	for (var c in chips) {
+		var effs = getChipEffects(c);
+		if (count(effs) == 0) { continue; }
+		var t = effs[0][0];
+		if (t == EFFECT_DAMAGE || t == EFFECT_POISON) { continue; }
+		if (getCooldown(c) == 0 && getTP() >= getChipCost(c)) { useChip(c, me); }
+	}
+}
+
+function plantTurn() {
+	var boss = getSummoner();
+	var me = getEntity();
+	for (var c in getChips()) {
+		if (getCooldown(c) != 0 || getTP() < getChipCost(c)) { continue; }
+		if (boss != null && isAlive(boss) && canUseChip(c, boss)) { useChip(c, boss); }
+		else { useChip(c, me); }
+	}
+}
+
+function trySummon(chip, fn, enemy) {
+	if (getCooldown(chip) != 0 || getTP() < getChipCost(chip)) { return false; }
+	var my = getCell();
+	var x = getCellX(my);
+	var y = getCellY(my);
+	var lo = getChipMinRange(chip);
+	var hi = getChipMaxRange(chip);
+	var best = [];
+	for (var dx = -hi; dx <= hi; dx++) {
+		for (var dy = -hi; dy <= hi; dy++) {
+			var d = abs(dx) + abs(dy);
+			if (d < lo || d > hi) { continue; }
+			var c = getCellFromXY(x + dx, y + dy);
+			if (c == null || !isEmptyCell(c)) { continue; }
+			push(best, [getCellDistance(c, getCell(enemy)), c]);
+		}
+	}
+	best = arraySort(best, function(a, b) { return a[0] - b[0]; });
+	for (var b in best) {
+		var r = summon(chip, b[1], fn);
+		if (r == USE_SUCCESS || r == USE_CRITICAL) { return true; }
+	}
+	return false;
+}
+
+var enemy = getNearestEnemy();
+if (enemy == null) { return; }
+var me = getEntity();
+
+trySummon(CHIP_ICED_BULB, bulbTurn, enemy);
+trySummon(CHIP_ROCKY_BULB, bulbTurn, enemy);
+trySummon(CHIP_CORN, plantTurn, enemy);
+
+// buffs on the strongest attacking bulb
+var bulb = null;
+var bs = -1;
+for (var a in getAliveAllies()) {
+	if (a == me || !isSummon(a) || getMP(a) == 0) { continue; }
+	if (getStrength(a) > bs) { bs = getStrength(a); bulb = a; }
+}
+if (bulb != null) {
+	if (getCooldown(CHIP_FEROCITY) == 0 && getTP() >= getChipCost(CHIP_FEROCITY) && canUseChip(CHIP_FEROCITY, bulb)) { useChip(CHIP_FEROCITY, bulb); }
+	if (getCooldown(CHIP_WHIP) == 0 && getTP() >= getChipCost(CHIP_WHIP) && canUseChip(CHIP_WHIP, bulb)) { useChip(CHIP_WHIP, bulb); }
+}
+
+// the rest on the enemy: walk in, weapons, then damage chips
+moveToward(enemy);
+var weapons = getWeapons();
+for (var w in weapons) {
+	var guard = 0;
+	while (guard < 6 && getTP() >= getWeaponCost(w) + (getWeapon() == w ? 0 : 1) && canUseWeapon(w, enemy)) {
+		if (getWeapon() != w) { setWeapon(w); }
+		var r = useWeapon(enemy);
+		guard++;
+		if (r != USE_SUCCESS && r != USE_CRITICAL) { break; }
+	}
+}
+var dmgTypes = [EFFECT_DAMAGE, EFFECT_POISON, EFFECT_SHACKLE_TP, EFFECT_SHACKLE_MP, EFFECT_NOVA_DAMAGE];
+for (var c in sortedByCost(getChips())) {
+	var effs = getChipEffects(c);
+	if (count(effs) == 0) { continue; }
+	if (!inArray(dmgTypes, effs[0][0])) { continue; }
+	var guard = 0;
+	while (guard < 4 && getCooldown(c) == 0 && getTP() >= getChipCost(c) && canUseChip(c, enemy)) {
+		var r = useChip(c, enemy);
+		guard++;
+		if (r != USE_SUCCESS && r != USE_CRITICAL) { break; }
+	}
+}

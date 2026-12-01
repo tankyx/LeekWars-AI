@@ -1,0 +1,30 @@
+
+== early phase (10-7 alive), warmup1: 514767 pairs
+  all        n= 514767  +life:69.0 +dn:58.5 -n10:58.3 +cen:54.0
+  turn<=4    n= 177515  +life:64.2 +dn:58.5 -n10:57.6 +cen:54.1
+  turn 5-10  n= 228305  +life:72.0 +dn:58.8 -n10:58.4 +cen:53.8
+  turn>10    n= 108947  +life:70.6 +dn:57.7 -n10:59.1 +cen:54.4
+  life tied  n=  79702  +life:50.0 +dn:55.3 -n10:56.3 +cen:56.4
+  logit on ['life']               std-coefs ['1.402']  acc 69.0  LL -0.5570
+  logit on ['life', 'dn', 'n10', 'cen'] std-coefs ['1.340', '0.231', '-0.195', '0.084']  acc 71.2  LL -0.5426
+  logit on ['dn', 'n10', 'cen']   std-coefs ['0.346', '-0.253', '0.042']  acc 60.2  LL -0.6603
+
+== early phase (10-7 alive), warmup2: 319400 pairs
+  all        n= 319400  +life:68.2 +dn:58.4 -n10:58.1 +cen:54.5
+  turn<=4    n= 107615  +life:63.9 +dn:58.1 -n10:57.3 +cen:54.1
+  turn 5-10  n= 138820  +life:71.4 +dn:58.7 -n10:58.4 +cen:54.2
+  turn>10    n=  72965  +life:68.3 +dn:58.1 -n10:58.7 +cen:55.7
+  life tied  n=  54201  +life:50.0 +dn:55.6 -n10:56.1 +cen:56.0
+  logit on ['life']               std-coefs ['1.325']  acc 67.6  LL -0.5671
+  logit on ['life', 'dn', 'n10', 'cen'] std-coefs ['1.270', '0.212', '-0.200', '0.121']  acc 70.4  LL -0.5518
+  logit on ['dn', 'n10', 'cen']   std-coefs ['0.317', '-0.243', '0.079']  acc 59.8  LL -0.6622
+
+== early phase (10-7 alive), pooled: 834167 pairs
+  all        n= 834167  +life:68.7 +dn:58.4 -n10:58.2 +cen:54.2
+  turn<=4    n= 285130  +life:64.1 +dn:58.4 -n10:57.5 +cen:54.1
+  turn 5-10  n= 367125  +life:71.8 +dn:58.8 -n10:58.4 +cen:53.9
+  turn>10    n= 181912  +life:69.7 +dn:57.9 -n10:59.0 +cen:54.9
+  life tied  n= 133903  +life:50.0 +dn:55.4 -n10:56.2 +cen:56.2
+  logit on ['life']               std-coefs ['1.386']  acc 68.5  LL -0.5590
+  logit on ['life', 'dn', 'n10', 'cen'] std-coefs ['1.325', '0.235', '-0.195', '0.089']  acc 71.0  LL -0.5440
+  logit on ['dn', 'n10', 'cen']   std-coefs ['0.350', '-0.240', '0.054']  acc 60.1  LL -0.6604

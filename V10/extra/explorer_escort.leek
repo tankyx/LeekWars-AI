@@ -1,0 +1,94 @@
+// Escort for the explorer walk (boss fight): kill every enemy except one slow "keeper" so the fight
+// goes on while the walker covers the map; kill the keeper once the walker says it is done (or on turn 63).
+// Moves every turn so that no cell stays occupied for the whole fight.
+global KILL = false;
+global REM = null;
+var me = getEntity();
+for (var m in getMessages()) {
+	if (m[2] == "done") { KILL = true; }
+	else { REM = m[2]; }
+}
+if (getTurn() >= 63) { KILL = true; }
+
+function keeperOf(enemies) {
+	var k = null;
+	for (var e in enemies) {
+		if (k == null || getTotalMP(e) < getTotalMP(k) || (getTotalMP(e) == getTotalMP(k) && e < k)) { k = e; }
+	}
+	return k;
+}
+
+function shoot(t) {
+	var fired = false;
+	for (var w in getWeapons()) {
+		var n = 0;
+		while (n < 8 && isAlive(t) && canUseWeapon(w, t) && getTP() >= getWeaponCost(w) + (getWeapon() == w ? 0 : 1)) {
+			n++;
+			if (getWeapon() != w) { setWeapon(w); }
+			useWeapon(t);
+			fired = true;
+		}
+	}
+	return fired;
+}
+
+if (getLife() < 0.6 * getTotalLife()) {
+	for (var c in [CHIP_REGENERATION, CHIP_REMISSION, CHIP_VACCINE]) {
+		if (getCooldown(c) == 0 && getTP() >= getChipCost(c)) { useChip(c, me); }
+	}
+}
+var guard = 0;
+var idle = true;
+while (guard < 6) {
+	guard++;
+	var enemies = getAliveEnemies();
+	if (count(enemies) == 0) { break; }
+	var keeper = keeperOf(enemies);
+	var t = null;
+	var bd = 999;
+	for (var e in enemies) {
+		if (e == keeper && !KILL) { continue; }
+		var d = getCellDistance(getCell(), getCell(e));
+		if (d < bd) { bd = d; t = e; }
+	}
+	if (t == null) { break; }
+	idle = false;
+	var fired = shoot(t);
+	if (!isAlive(t)) { continue; }
+	if (getMP() > 0 && moveToward(t, 2) > 0) { continue; }
+	if (!fired) { break; }
+	if (getTP() < 3) { break; }
+}
+if (idle) {
+	// only the keeper is left: stay near it, but never on the same cell two turns running
+	var k = keeperOf(getAliveEnemies());
+	if (k != null && REM != null) {
+		// the walker's missing cells are known: leave them (the keeper follows us), otherwise stand still
+		var mine = getCell();
+		var kc = getCell(k);
+		var bad = false;
+		for (var r in REM) { if (r == mine || r == kc || getCellDistance(r, mine) <= 1) { bad = true; } }
+		if (bad) {
+			var best = null;
+			var bs = -1;
+			for (var c = 0; c < 613; c++) {
+				var d0 = getCellDistance(mine, c);
+				if (d0 < 1 || d0 > getMP() || isObstacle(c) || !isEmptyCell(c)) { continue; }
+				var sc = 99;
+				for (var r in REM) { var d = getCellDistance(r, c); if (d < sc) { sc = d; } }
+				if (sc > bs) { bs = sc; best = c; }
+			}
+			if (best != null) { moveTowardCell(best); }
+		}
+	} else if (k != null) {
+		var d = getCellDistance(getCell(), getCell(k));
+		var moved = 0;
+		if (d > 6) { moved = moveToward(k, getMP()); }
+		else if (getTurn() % 2 == 0) { moved = moveAwayFrom(k, 2); }
+		else { moved = moveToward(k, 2); }
+		if (moved <= 0) { moveAwayFrom(k, 1); }
+	}
+}
+for (var c in [CHIP_FORTRESS, CHIP_ARMOR, CHIP_WALL]) {
+	if (getCooldown(c) == 0 && getTP() >= getChipCost(c)) { useChip(c, me); }
+}

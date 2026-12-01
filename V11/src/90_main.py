@@ -261,6 +261,14 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     targets = [enemy] + sorted([x for x in Fight.getAliveEnemies() if x.summoned and x.cell is not None],
                                key=lambda x: me().distance(x) or 99)
     attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si and not i.heals_target and not (COVID_HOLD and i.id in HOLD_IDS)], key=lambda i: -i.cost)
+    try:                                 # free-for-all opening hold (FFA_HOLD_*): the leftover TP fires no more than the plan may
+        if FFA_N[0] > FFA_HOLD_N and m.cell is not None:
+            near_ = min([dist(m.cell.id, x.cell.id) for x in Fight.getAliveEnemies()
+                         if not x.summoned and x.cell is not None] or [99])
+            if (FFA_HOLD_T and Fight.turn <= FFA_HOLD_T) or (FFA_HOLD_D and near_ <= FFA_HOLD_D):
+                attacks = []
+    except Exception:
+        pass
     if LEFTOVER_NET:
         st_ = 1 + max(0, m.strength or 0) / 100.0; mg_ = 1 + max(0, m.magic or 0) / 100.0; nm_ = {}
         attacks = sorted(attacks, key=lambda i: -(leftover_net(i, enemy, st_, mg_, nm_) / max(1, i.cost)))

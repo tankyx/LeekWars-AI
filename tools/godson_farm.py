@@ -25,7 +25,7 @@ PLANS = {}
 # missing ones are bought with the account's habs. Chips: stalactite, flame, flash, protein, shield, helmet, cure,
 # spark (the only damage without line of sight), rock, motivation, then bandage, pebble, ice, shock. Local runs could
 # not separate shield + helmet from bandage + spark (19-21 wins of 32 each), so the kit carries a bit of both.
-WEAPONS = [(42, 38), (38, 8), (45, 27), (37, 1)]            # laser, machine gun, magnum, pistol
+WEAPONS = [(38, 8), (40, 85), (42, 38), (45, 27), (37, 1)]   # ITEM ids (template, level): machine gun, destroyer (lvl 85), laser, magnum, pistol (2026-11-26: MG + destroyer beat MG + laser 17-3 for WannaCrypt)
 CHIPS = [(30, 50), (5, 29), (6, 24), (8, 6), (20, 35), (21, 10), (4, 20), (18, 19), (7, 13), (15, 14),
          (3, 3), (19, 4), (2, 9), (1, 2)]
 # components by level, crafted from the account's own recipes and stock when it has them (nothing is bought):
@@ -99,9 +99,21 @@ def kit(lw, lid):
             time.sleep(0.5)
 
 
+XP_LOCK_LEVEL = 100     # owner 2026-11-27: "exp lock the godsons to level 100" - XP blocked once a leek reaches it
+
+
+def xp_lock(lw, lid, l):
+    """Block the leek's XP once it is at XP_LOCK_LEVEL or above (fights still count for talent). Returns l."""
+    if (l.get('level') or 0) >= XP_LOCK_LEVEL and not l.get('xp_blocked'):
+        r = lw.s.put('https://leekwars.com/api/leek/set-xp-blocked', data={'leek_id': lid, 'xp_blocked': 'true'})
+        l = lw.leek(lid)
+        print('%s: level %s, XP blocked -> %s (%s)' % (l.get('name'), l.get('level'), l.get('xp_blocked'), r.status_code), flush=True)
+    return l
+
+
 def farm(acct, lid, cap, check, out):
     lw = LWSession(acct)
-    l = lw.leek(lid); name = l['name']
+    l = xp_lock(lw, lid, lw.leek(lid)); name = l['name']
     xf.CAPITAL_PLAN[name] = PLANS.get(lid, PLAN)
     credits = cap
     lvl0 = l.get('level'); wins = n = 0
@@ -124,6 +136,8 @@ def farm(acct, lid, cap, check, out):
         n += 1
         team = 1 if any(x.get('id') == lid for x in f.get('leeks1') or []) else 2
         wins += f.get('winner') == team
+        if not l.get('xp_blocked'):
+            l = xp_lock(lw, lid, lw.leek(lid))        # the fight that reaches level 100 is the last that gives XP
         if n % check == 0:
             xf.spend_capital(lw, lid, name); kit(lw, lid)
             l = lw.leek(lid)
@@ -145,8 +159,17 @@ def main():
     for x in a.accts.split(','):
         if not x:
             continue
+        try:                             # owner 2026-11-25: the market's pack of 50 fights, bought with habs every day
+            import buy_fights            # (accounts and limits: data/ladder/fight_pack.json)
+            buy_fights.buy(x, log=lambda m: print(m, flush=True))
+        except Exception as ex:
+            print('fight pack %s: %s' % (x, ex), flush=True)
         g = LWSession(x).get('/garden/get'); g = g.get('garden', g)
         total = min(int(g.get('fights') or 0), a.max); lids = ACCTS[x]
+        try:                             # owner 2026-11-25: the bought fights are stocked, only the free ones are played
+            total = min(total, buy_fights.free_fights(LWSession(x)))
+        except Exception as ex:
+            print('free fights %s: %s' % (x, ex), flush=True)
         for i, lid in enumerate(lids):
             # the account's fights are shared evenly; the remainder goes to the newest leek
             share = total // len(lids) + (total % len(lids) if i == len(lids) - 1 else 0)

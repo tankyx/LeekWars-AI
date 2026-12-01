@@ -1,0 +1,101 @@
+AI V10/ab/ait_r5a.py | local team fights: 6 (4 a side, mean 51 turns), V10 errors in logs: 0
+
+Build 0: life 1493, STR 116, MAG 214, SCI 0, AGI 0, WIS 0, RES 78, TP 20, MP 7, 7 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  boxing_glove           chip       3   0   NEVER       - |                                                      | IGNORED: movement / summon effect, no script for it [push]
+  brainwashing           chip       6   1   NEVER       - |                                                      | IGNORED: effect type outside the planner [effects the simulator does not apply: shackle_wis]
+  crushing               chip       6   1   NEVER       - |                                                      | planned: attack
+  revoked_m_laser        weapon     8   0     0.2       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.50 enemies  | planned: attack
+  gazor                  weapon     8   0     0.3       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.75 enemies  | planned: attack
+  plasma                 chip       9   3     0.4       - |    0 heal,   58 /   0 dmg, 0.00 allies 0.40 enemies  | planned: attack
+  ball_and_chain         chip       5   2     1.2       - |    0 heal,    0 /   0 dmg, 0.53 allies 1.20 enemies  | planned: attack
+  plague                 chip       6   4     1.3       - |    0 heal,    0 /   0 dmg, 0.06 allies 1.31 enemies  | planned: attack
+  covid                  chip       8   7     1.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.00 enemies  | planned: attack [effects the simulator does not apply: propagation]
+  grapple                chip       3   0     2.1       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.60 enemies  | IGNORED: movement / summon effect, no script for it [attract]
+  arsenic                chip       8   2     2.9       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.00 enemies  | planned: attack
+  soporific              chip       5   1     2.9       - |    0 heal,    0 /   0 dmg, 0.37 allies 1.23 enemies  | planned: attack
+  katana                 weapon     7   0     3.3       - |    0 heal,  164 /   0 dmg, 0.00 allies 0.62 enemies  | planned: attack
+  lightninger            weapon     9   0     3.6       - |    0 heal,  264 /   0 dmg, 0.00 allies 0.02 enemies  | planned: attack
+  fracture               chip       4   1     3.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.02 enemies  | planned: attack
+  wizardry               chip       6   4     4.1       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  slow_down              chip       3   0    10.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.41 enemies  | planned: attack
+
+Build 1: life 1777, STR 60, MAG 0, SCI 130, AGI 0, WIS 90, RES 0, TP 20, MP 7, 8 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  bark                   chip       5   1   NEVER       - |                                                      | outside the planner, named in hand-written code [target flags [22]]
+  collar                 chip       5   1   NEVER       - |                                                      | outside the planner, named in hand-written code [target flags [22]]
+  doping                 chip       5   1   NEVER       - |                                                      | outside the planner, named in hand-written code [effects the simulator does not apply: aftereffect]
+  explorer_rifle         weapon     7   0   NEVER       - |                                                      | planned: self
+  fertilizer             chip       6   2   NEVER       - |                                                      | IGNORED: lands on summons only, never on the caster [target flags [22]]
+  lightning_bulb         chip      16   6   NEVER       - |                                                      | outside the planner, named in hand-written code [summon]
+  rage                   chip       4   2   NEVER       - |                                                      | planned: self
+  seven_league_boots     chip       4   2   NEVER       - |                                                      | planned: self
+  tactician_bulb         chip      16   7   NEVER       - |                                                      | outside the planner, named in hand-written code [summon]
+  transmutation          chip       8   9     1.3       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies NO EFFECT 100% | IGNORED: effect type outside the planner [effects the simulator does not apply: nova_vitality]
+  heavy_sword            weapon    15   0     2.0       - |    8 heal,  178 /   0 dmg, 0.04 allies 1.04 enemies  | planned: attack
+  desintegration         chip       8   2     2.9       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  therapy                chip       7   2     4.5       - |  111 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  electrisor             weapon     7   0     8.8       - |    2 heal,  102 /   0 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  reflexes               chip       5   2    15.3       - |    0 heal,    0 /   0 dmg, 0.66 allies 0.01 enemies  | planned: self
+  quantum_rifle          weapon    10   0    19.8       - |   32 heal,   91 /   1 dmg, 0.00 allies 0.03 enemies  | planned: attack [effects the simulator does not apply: steal_life]
+
+Build 2: life 1417, STR 0, MAG 66, SCI 72, AGI 74, WIS 164, RES 54, TP 22, MP 7, 7 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  brainwashing           chip       6   1   NEVER       - |                                                      | IGNORED: effect type outside the planner [effects the simulator does not apply: shackle_wis]
+  explorer_rifle         weapon     7   0   NEVER       - |                                                      | planned: self
+  elevation              chip       6  -1     1.0       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  teleportation          chip       9  10     3.3       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | outside the planner, named in hand-written code [teleport]
+  antidote               chip       3   4     4.6       - |   83 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  bramble                chip       4   8     5.1       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  knowledge              chip       5   4     7.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  loam                   chip       4   2     8.2       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | IGNORED: lands on allies only, never on the caster [target flags [10, 22]]
+  serum                  chip       8   5     8.6       - |    0 heal,    0 /   0 dmg, 0.33 allies 0.00 enemies  | planned: self
+  remission              chip       5   1    10.6       - |  183 heal,    0 /   0 dmg, 0.01 allies 0.00 enemies  | planned: self
+  b_laser                weapon     5   0    11.2       - |   70 heal,   46 /  10 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  reflexes               chip       5   2    12.6       - |    0 heal,    0 /   0 dmg, 0.74 allies 0.00 enemies  | planned: self
+  fracture               chip       4   1    13.3       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.01 enemies  | planned: attack
+  sword                  weapon     6   0    26.7       - |    1 heal,   22 /   0 dmg, 0.01 allies 0.00 enemies  | planned: attack
+  katana                 weapon     7   0    30.6       - |    2 heal,   78 /   0 dmg, 0.01 allies 0.57 enemies  | planned: attack
+
+Build 3: life 1921, STR 0, MAG 0, SCI 0, AGI 0, WIS 339, RES 180, TP 18, MP 6, 7 cores
+  item                   kind    cost  cd  uses/f saved/f | per use: heal, damage enemies / allies, others reached | planner
+  explorer_rifle         weapon     7   0   NEVER       - |                                                      | planned: self
+  tactician_bulb         chip      16   7   NEVER       - |                                                      | outside the planner, named in hand-written code [summon]
+  elevation              chip       6  -1     1.0       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  grapple                chip       3   0     2.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.88 enemies  | IGNORED: movement / summon effect, no script for it [attract]
+  dome                   chip       9   8     2.8       - |    0 heal,    0 /   0 dmg, 0.29 allies 0.00 enemies NO EFFECT 74% | outside the planner, named in hand-written code [target flags [26]]
+  teleportation          chip       9  10     3.5       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | outside the planner, named in hand-written code [teleport]
+  therapy                chip       7   2     4.1       - |  233 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  inversion              chip       4   4     5.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 1.93 enemies  | IGNORED: movement / summon effect, no script for it [permutation]
+  antidote               chip       3   4     5.8       - |  112 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  b_laser                weapon     5   0     8.6       - |   99 heal,   39 /  26 dmg, 0.00 allies 0.00 enemies  | planned: attack
+  serum                  chip       8   5     9.4       - |    0 heal,    0 /   0 dmg, 0.35 allies 0.00 enemies  | planned: self
+  solidification         chip       6   5     9.8       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | planned: self
+  armor                  chip       6   5     9.8       - |    0 heal,    0 /   0 dmg, 0.07 allies 0.00 enemies  | planned: self
+  knowledge              chip       5   4    10.5       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.02 enemies  | planned: self
+  j_laser                weapon     5   0    12.0       - |    0 heal,    0 /   0 dmg, 0.08 allies 0.65 enemies  | planned: attack
+  loam                   chip       4   2    16.3       - |    0 heal,    0 /   0 dmg, 0.00 allies 0.00 enemies  | IGNORED: lands on allies only, never on the caster [target flags [10, 22]]
+  sword                  weapon     6   0    38.1       - |    1 heal,   32 /   0 dmg, 0.00 allies 0.01 enemies  | planned: attack
+
+Never used: 16 of 65 kit slots
+  build 0  boxing_glove         IGNORED: movement / summon effect, no script for it [push]
+  build 0  brainwashing         IGNORED: effect type outside the planner [effects the simulator does not apply: shackle_wis]
+  build 0  crushing             planned: attack
+  build 1  bark                 outside the planner, named in hand-written code [target flags [22]]
+  build 1  collar               outside the planner, named in hand-written code [target flags [22]]
+  build 1  doping               outside the planner, named in hand-written code [effects the simulator does not apply: aftereffect]
+  build 1  explorer_rifle       planned: self
+  build 1  fertilizer           IGNORED: lands on summons only, never on the caster [target flags [22]]
+  build 1  lightning_bulb       outside the planner, named in hand-written code [summon]
+  build 1  rage                 planned: self
+  build 1  seven_league_boots   planned: self
+  build 1  tactician_bulb       outside the planner, named in hand-written code [summon]
+  build 2  brainwashing         IGNORED: effect type outside the planner [effects the simulator does not apply: shackle_wis]
+  build 2  explorer_rifle       planned: self
+  build 3  explorer_rifle       planned: self
+  build 3  tactician_bulb       outside the planner, named in hand-written code [summon]
+Used but with no effect in half of the uses or more: 2
+  build 1  transmutation        1.3 uses a fight, 8 TP each, no effect in 100% of them
+  build 3  dome                 2.8 uses a fight, 9 TP each, no effect in 74% of them
+  build 2  b_laser              hits allies: 10 damage per use (enemies 46)
+  build 3  b_laser              hits allies: 26 damage per use (enemies 39)

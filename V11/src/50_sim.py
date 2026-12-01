@@ -284,11 +284,56 @@ def self_hit(it, frm, tgt):
     return it.splash and in_area(it.area, tgt, frm) > 0
 
 
+def self_splash(it, A, f):
+    """Our own area catching us (devil strike: range 0, its circle centred on our cell; a blast aimed too close): each
+    damage effect whose target flags include the caster hits us through our own shields, the absolute shield taken off
+    every hit (a helmet up makes the 5 x 25 strike nearly free); poison on us is queued. Applied to A, returns the
+    life it costs. Before 2026-12-01 any such plan was dropped, so devil strike was never cast."""
+    cur = A['cur']; pw = 1 + A['power'] / 100.0; tot = 0.0
+    for t, a, turns, nonstack, on_caster in it.fx_self:
+        if on_caster:
+            continue
+        if t == E_DAMAGE:
+            raw = a * f * (1 + max(0, cur['strength']) / 100.0) * pw
+            tot += max(0.0, raw - raw * A['rel'] / 100.0 - A['abs'])
+        elif t == E_POISON:
+            p = a * f * (1 + max(0, cur['magic']) / 100.0) * pw
+            A['pf'] += p * max(1, turns)
+    tot = min(tot, max(0.0, A['life']))
+    A['life'] -= tot
+    return tot
+
+
 BULB_W = 0.5    # damage to a summon counts half as "damage dealt" (a kill also lowers their summon count)
 
 
 GRAPPLE = False         # grapple as an attack opener: pull the focus to a cell in line, then the pack on it there
 GRAP_CELLS = 8          # cells tried for the grapple opener
+
+
+def push_land(c, aim, bcell):
+    """Engine Map.getPushLastAvailableCell: from c, aimed at `aim` beyond the focus on `bcell` (same line, focus the
+    first entity in it), the focus slides away from us toward `aim` and stops before the first obstacle / entity.
+    Returns its landing cell, or None when the push does not apply or moves nothing."""
+    cx_, cy_ = cxy(c); ax, ay = cxy(aim); bx, by = cxy(bcell)
+    if not ((cx_ == ax == bx) or (cy_ == ay == by)):
+        return None
+    sx = (bx > cx_) - (bx < cx_); sy = (by > cy_) - (by < cy_)
+    if (sx, sy) == (0, 0) or ((ax > bx) - (ax < bx), (ay > by) - (ay < by)) != (sx, sy):
+        return None
+    k = 1
+    while (cx_ + sx * k, cy_ + sy * k) != (bx, by):          # the focus must be the first entity in line
+        n = Field.cellFromXY(cx_ + sx * k, cy_ + sy * k)
+        if n is None or n.obstacle or not n.empty:
+            return None
+        k += 1
+    land = bcell; x, y = bx, by
+    while (x, y) != (ax, ay):
+        n = Field.cellFromXY(x + sx, y + sy)
+        if n is None or n.obstacle or not n.empty:
+            break
+        x, y = x + sx, y + sy; land = n.id
+    return None if land == bcell else land
 
 
 def grap_ok(c, aim, bcell, it):
@@ -337,6 +382,18 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                 apply_item(it, A, B, sim)
                 B['cell'] = tgt; sim['swap'] = False; sim['pull'] = True
                 continue
+            if E_PUSH in it.types:
+                # push (boxing glove): the focus, first in line, slides away from us toward the aimed cell
+                if B['life'] <= 0 or not can_use(it, cell, tgt, sim):
+                    return None
+                land = push_land(cell, tgt, B['cell'])
+                if land is None:
+                    return None
+                sim['tp'] -= it.cost
+                sim['uses'][it.id] = sim['uses'].get(it.id, 0) + 1
+                apply_item(it, A, B, sim)
+                B['cell'] = land; sim['swap'] = False; sim['pull'] = True
+                continue
             if INV_ON and E_PERMUT in it.types:
                 # inversion: the caster and the enemy leek on the target cell swap cells; its enemy-flagged
                 # effects (20% vulnerability, 1 turn) land on it
@@ -357,7 +414,9 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                 if B['life'] <= 0:
                     continue               # enemy already dead: execution skips the shot
                 if it.harms and self_hit(it, cell, tgt):
-                    return None
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 b0 = B['life']
                 d_ = apply_item(it, A, B, sim)
                 fc = ff_cost(it, A, cell, tgt) if FF else 0.0
@@ -368,7 +427,9 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                     return None            # damage return would kill us on our own turn
             elif bulbs and tgt in bulbs and it.offensive:
                 if it.harms and self_hit(it, cell, tgt):
-                    return None
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 bs = hit.get(tgt)
                 if bs is None:
                     bs = copy_side(bulbs[tgt]); hit[tgt] = bs
@@ -385,8 +446,12 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
             elif it.offensive and it.splash:
                 # aimed next to the enemy: the area catches it at reduced power
                 f = in_area(it.area, tgt, B['cell'])
-                if f <= 0 or (it.harms and self_hit(it, cell, tgt)):
+                if f <= 0:
                     return None
+                if it.harms and self_hit(it, cell, tgt):
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 d_ = apply_item(it, A, B, sim, f)
                 fc = ff_cost(it, A, cell, tgt) if FF else 0.0
                 if fc > 0 and fc > FF_MAX * max(1.0, d_) and B['life'] > 0:

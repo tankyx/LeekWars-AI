@@ -811,9 +811,45 @@ def ff_cost(it, A, frm, tgt):
 def self_hit(it, frm, tgt):
     pass
     return it.splash and in_area(it.area, tgt, frm) > 0
+def self_splash(it, A, f):
+    pass
+    cur = A['cur']; pw = 1 + A['power'] / 100.0; tot = 0.0
+    for t, a, turns, nonstack, on_caster in it.fx_self:
+        if on_caster:
+            continue
+        if t == E_DAMAGE:
+            raw = a * f * (1 + max(0, cur['strength']) / 100.0) * pw
+            tot += max(0.0, raw - raw * A['rel'] / 100.0 - A['abs'])
+        elif t == E_POISON:
+            p = a * f * (1 + max(0, cur['magic']) / 100.0) * pw
+            A['pf'] += p * max(1, turns)
+    tot = min(tot, max(0.0, A['life']))
+    A['life'] -= tot
+    return tot
 BULB_W = 0.5
 GRAPPLE = False
 GRAP_CELLS = 8
+def push_land(c, aim, bcell):
+    pass
+    cx_, cy_ = cxy(c); ax, ay = cxy(aim); bx, by = cxy(bcell)
+    if not ((cx_ == ax == bx) or (cy_ == ay == by)):
+        return None
+    sx = (bx > cx_) - (bx < cx_); sy = (by > cy_) - (by < cy_)
+    if (sx, sy) == (0, 0) or ((ax > bx) - (ax < bx), (ay > by) - (ay < by)) != (sx, sy):
+        return None
+    k = 1
+    while (cx_ + sx * k, cy_ + sy * k) != (bx, by):
+        n = Field.cellFromXY(cx_ + sx * k, cy_ + sy * k)
+        if n is None or n.obstacle or not n.empty:
+            return None
+        k += 1
+    land = bcell; x, y = bx, by
+    while (x, y) != (ax, ay):
+        n = Field.cellFromXY(x + sx, y + sy)
+        if n is None or n.obstacle or not n.empty:
+            break
+        x, y = x + sx, y + sy; land = n.id
+    return None if land == bcell else land
 def grap_ok(c, aim, bcell, it):
     pass
     cx_, cy_ = cxy(c); ax, ay = cxy(aim); bx, by = cxy(bcell)
@@ -856,6 +892,17 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                 apply_item(it, A, B, sim)
                 B['cell'] = tgt; sim['swap'] = False; sim['pull'] = True
                 continue
+            if E_PUSH in it.types:
+                if B['life'] <= 0 or not can_use(it, cell, tgt, sim):
+                    return None
+                land = push_land(cell, tgt, B['cell'])
+                if land is None:
+                    return None
+                sim['tp'] -= it.cost
+                sim['uses'][it.id] = sim['uses'].get(it.id, 0) + 1
+                apply_item(it, A, B, sim)
+                B['cell'] = land; sim['swap'] = False; sim['pull'] = True
+                continue
             if INV_ON and E_PERMUT in it.types:
                 if tgt != B['cell'] or B['life'] <= 0 or not can_use(it, cell, tgt, sim):
                     return None
@@ -874,7 +921,9 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                 if B['life'] <= 0:
                     continue
                 if it.harms and self_hit(it, cell, tgt):
-                    return None
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 b0 = B['life']
                 d_ = apply_item(it, A, B, sim)
                 fc = ff_cost(it, A, cell, tgt) if FF else 0.0
@@ -885,7 +934,9 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                     return None
             elif bulbs and tgt in bulbs and it.offensive:
                 if it.harms and self_hit(it, cell, tgt):
-                    return None
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 bs = hit.get(tgt)
                 if bs is None:
                     bs = copy_side(bulbs[tgt]); hit[tgt] = bs
@@ -901,8 +952,12 @@ def run_plan(plan, A0, B0, cell0, tp0, mp0, weapon0, bulbs=None):
                     B['summons'] = max(0, B['summons'] - 1)
             elif it.offensive and it.splash:
                 f = in_area(it.area, tgt, B['cell'])
-                if f <= 0 or (it.harms and self_hit(it, cell, tgt)):
+                if f <= 0:
                     return None
+                if it.harms and self_hit(it, cell, tgt):
+                    dealt -= self_splash(it, A, in_area(it.area, tgt, cell))
+                    if A['life'] <= 0:
+                        return None
                 d_ = apply_item(it, A, B, sim, f)
                 fc = ff_cost(it, A, cell, tgt) if FF else 0.0
                 if fc > 0 and fc > FF_MAX * max(1.0, d_) and B['life'] > 0:
@@ -1163,7 +1218,7 @@ def usable_from(cell, tcell, items):
             continue
         if it.los and not los:
             continue
-        if it.splash and in_area(it.area, tcell, cell) > 0:
+        if it.splash and it.maxr > 0 and in_area(it.area, tcell, cell) > 0:
             continue
         out.append(it)
     return out
@@ -1681,6 +1736,9 @@ END_CAP = False
 END_CAP_OPS = 2000000
 END_CAP_LOC = 4
 END_CAP_REST = 2
+FFA_HOLD_N = 4
+FFA_HOLD_D = 0
+FFA_HOLD_T = 2
 EXCH_W = 0
 HEAL_W = 0.0
 BFS = False
@@ -1696,16 +1754,12 @@ def enemy_reply(cx, A1, B1, our_cell):
         b['life'] -= dmg; b['max'] -= dmg * 0.10; b['burn'] += dmg * 0.10
     if b['life'] <= 0:
         return a, b, b['cell']
-    anti_cost = 0
+    anti_cost = 0.0
     if cx.b_antidote and b['pf'] > 0:
         pa = anti_p(b['pf'], B0)
-        if pa >= 0.5:
-            it = cx.b_antidote[0]
-            apply_item(it, b, b, {'tp': 0, 'mp': 0})
-            b['groups']['poison'] = 0.0; b['pf'] = 0.0; b['cov'] = None
-            anti_cost = it.cost
-        elif pa > 0:
+        if pa > 0:
             b['groups']['poison'] *= 1.0 - pa; b['pf'] *= 1.0 - pa
+            anti_cost = pa * cx.b_antidote[0].cost
     d_tp = b['groups']['shk_tp'] - B0['groups']['shk_tp']
     d_mp = b['groups']['shk_mp'] - B0['groups']['shk_mp']
     d_str = b['groups']['shk_str'] - B0['groups']['shk_str']
@@ -1844,16 +1898,48 @@ def leaf(cx, A1, B1, our_cell, turn, sig, real=None):
         r = _LEAVES[k] = (_leaf(cx, A1, B1, our_cell, turn, real), cx.last_reply)
     cx.last_reply = r[1]
     return r[0]
-def judge(cx, a, b):
+def ffa_sides():
     pass
-    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0))
-    if FFA_N[0] > 1:
-        rival = max([lv(b)] + [lv(O) for O, _ in cx.others])
-        mx = max([a['max'], b['max']] + [O['max'] for O, _ in cx.others])
-        return 0.5 + 0.5 * (lv(a) - rival) / max(1.0, mx)
-    us = lv(a) + sum(lv(S) for S in cx.allies); them = lv(b) + sum(lv(O) for O, _ in cx.others)
-    mu = a['max'] + sum(S['max'] for S in cx.allies); mt = b['max'] + sum(O['max'] for O, _ in cx.others)
-    return 0.5 + 0.5 * (us - them) / max(1.0, mu, mt)
+    return FFA_N[0] > 1 and CTX.get('type') == T_BR
+def side_key(S):
+    pass
+    return S['id'] if ffa_sides() else -1
+def judge(cx, a, b, dead=False):
+    pass
+    pw = lambda S: 1.0 + max(0.0, S.get('power', 0) or 0) / 100.0
+    lv = lambda S: max(0.0, S['life'] - S.get('pf', 0.0)) * pw(S)
+    us = lv(a) + sum(lv(S) for S in cx.allies)
+    mu = a['max'] * pw(a) + sum(S['max'] * pw(S) for S in cx.allies)
+    ffa = ffa_sides()
+    grp = {}; gmx = {}
+    for S in ([b] if b is not None else []) + [O for O, _ in cx.others]:
+        if ffa and S.get('bulb'):
+            continue
+        k = side_key(S)
+        gmx[k] = gmx.get(k, 0.0) + S['max'] * pw(S)
+        if not (dead and S is b):
+            grp[k] = grp.get(k, 0.0) + lv(S)
+    if not grp:
+        return 1.0
+    sc = max(1.0, mu, max(gmx.values()))
+    if not ffa:
+        return 0.5 + 0.5 * (us - max(grp.values())) / sc
+    tot = sum(0.5 + 0.5 * (us - g) / sc for g in grp.values())
+    n = len(grp)
+    if dead:
+        tot += 1.0; n += 1
+    return tot / n
+def kill_power(A, V):
+    pass
+    if CTX.get('type') != T_BR:
+        return 0
+    return (2 if V.get('bulb') else 10) + int(max(0, V.get('power', 0) or 0) / 2)
+def judge_kill(cx, a, V):
+    pass
+    if a['life'] <= 0:
+        return 1.0 / max(1, FFA_N[0]) if (ffa_sides() and not V.get('bulb')) else 0.0
+    a = copy_side(a); a['power'] = (a.get('power', 0) or 0) + kill_power(a, V)
+    return judge(cx, a, V, dead=not V.get('bulb'))
 def _leaf(cx, A1, B1, our_cell, turn, real=None):
     pass
     if COVID_SPREAD:
@@ -1864,10 +1950,13 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
     if READY_ON:
         a['rk'] = ready_vec(cx.A0, A1.get('used', frozenset()), 'me')
         b['rk'] = ready_vec(cx.B0, b.get('used', frozenset()), 'op')
-    if b['life'] <= 0:
-        cx.last_reply = A1['life'] - a['life']
-        return 1.0
     oc = our_cell if real is None else real
+    if b['life'] <= 0:
+        if FFA_N[0] > 1:
+            oth = others_exact(cx, A1, oc) if EXACT_OTHERS else others_threat(cx, A1, oc)
+            a['life'] -= min(a['life'], oth)
+        cx.last_reply = A1['life'] - a['life']
+        return judge_kill(cx, a, cx.B0) if FFA_N[0] > 1 else 1.0
     oth = others_exact(cx, A1, oc) if EXACT_OTHERS else others_threat(cx, A1, oc)
     if oth > 0:
         a['life'] -= min(a['life'], oth)
@@ -1892,7 +1981,7 @@ def _leaf(cx, A1, B1, our_cell, turn, real=None):
     if otk:
         w = 1.0
     if (b2['life'] <= 0 and chase) or otk:
-        v_f = CHASE_KILL
+        v_f = judge_kill(cx, a2, cx.B0) if FFA_N[0] > 1 else CHASE_KILL
     else:
         if b2['life'] <= 0:
             b2['life'] = 1.0
@@ -2358,6 +2447,38 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
                         att = pack(c, aim, offensive, left, weapon0, vals, 'ratio')
                         if att:
                             add(pre + mv(c) + [('use', gp, aim)] + at(att, aim), 'grap')
+    if offensive:
+        for ps in [it for it in items if E_PUSH in it.types and it.current_cooldown() == 0 and it.cost <= tp0][:1]:
+            n_p = 0; ex_, ey_ = cxy(ecell)
+            for c in sorted(reach, key=lambda x: (reach[x], x)):
+                if n_p >= GRAP_CELLS or over(0.5):
+                    break
+                qx, qy = cxy(c)
+                if not (qx == ex_ or qy == ey_) or c == ecell:
+                    continue
+                sx = (ex_ > qx) - (ex_ < qx); sy = (ey_ > qy) - (ey_ < qy)
+                land = None; aim_ = None
+                for k in range(ps.maxr, ps.minr - 1, -1):
+                    if k <= abs(ex_ - qx) + abs(ey_ - qy):
+                        break
+                    n = Field.cellFromXY(qx + sx * k, qy + sy * k)
+                    if n is None:
+                        continue
+                    l_ = push_land(c, n.id, ecell)
+                    if l_ is not None:
+                        land, aim_ = l_, n.id
+                        break
+                if land is None:
+                    continue
+                n_p += 1
+                for gi, pre in enumerate(prefixes[:2]):
+                    left = tp0 - pre_costs[gi] - ps.cost
+                    if left < 0:
+                        continue
+                    add(pre + mv(c) + [('use', ps, aim_)], 'push')
+                    att = pack(c, land, offensive, left, weapon0, vals, 'ratio') if left > 0 else None
+                    if att:
+                        add(pre + mv(c) + [('use', ps, aim_)] + at(att, land), 'push')
     if INV_ON and offensive:
         for iv in [it for it in items if E_PERMUT in it.types and it.offensive and it.current_cooldown() == 0 and it.cost < tp0][:1]:
             n_inv = 0
@@ -2613,6 +2734,11 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
     def score_end(e, plan, r, sigb, is_setup, prep, lasting, healable, self_lost):
         pass
         A1, B1, c1, dealt, sim = r
+        if FFA_N[0] > FFA_HOLD_N and dealt > 0 and B1['life'] > 0:
+            if FFA_HOLD_T and t <= FFA_HOLD_T:
+                return None
+            if FFA_HOLD_D and min([dist(c1, B1['cell'])] + [dist(c1, O['cell']) for O, _ in cx.others]) <= FFA_HOLD_D:
+                return None
         de = dist(e, B1['cell'])
         if is_setup and de > setup_reach:
             return None
@@ -2713,7 +2839,7 @@ def choose_plan(A, B, cell0, tp0, mp0, weapon0, items, bulbs=None, others=None):
         healable = 0.0 if B1.get('unheal') else min(dealt, cx.b_heal_next)
         self_lost = max(0.0, A['life'] - A1['life'])
         n_end = 0; pbest = None
-        if groups[gi] in ('jump', 'flee', 'inv', 'grap'):
+        if groups[gi] in ('jump', 'flee', 'inv', 'grap', 'push'):
             ends = [c1] + (jump_ends(cx, c1, sim['mp'], B1['cell']) if sim['mp'] > 0 and (B1['life'] <= 0 or not sim.get('swap')) else [])
         else:
             ends = end_cells(cx, c1, reach, ecell)
@@ -4891,13 +5017,13 @@ LEEK_IDS = {129288: 'gt', 129296: 'payou'}
 LEEK_NAMES = {'GTGabi': 'gt', 'Payou': 'payou'}
 PROFILE_ALIAS = {'gtgabi': 'gt', 'ait_r5': 'ait', 'r5': 'ait', 'ladder': 'main'}
 PROFILES = {
-    'mode': {'AIR_SWING': True, 'CHEST_W': 4.0, 'CHIP_AIM': True, 'COLD_FRAC': 0.60, 'EXACT_OTHERS': 2, 'FF': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True, 'HEAL_TARGET': True, 'HUNT_N': 3, 'INV_ON': True, 'JUMP_REACH': True, 'KILL_POW': 1.0, 'MULTI_TARGET': 0, 'RAW_HEAL': True, 'SELF_ORDER': True, 'SUMMONS': True, 'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 40, 'TUR_LATE': 20, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
+    'mode': {'AIR_SWING': True, 'CHEST_W': 4.0, 'CHIP_AIM': True, 'COLD_FRAC': 0.60, 'EXACT_OTHERS': 2, 'FF': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True, 'HEAL_TARGET': True, 'HUNT_N': 3, 'INV_ON': True, 'JUMP_REACH': True, 'MULTI_TARGET': 0, 'RAW_HEAL': True, 'SELF_ORDER': True, 'SUMMONS': True, 'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 40, 'TUR_LATE': 20, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
     'mode_2': {'TURRET_W': 1.0, 'TUR_FORCE': 0, 'TUR_LATE': 9999, 'TUR_WALK': False},
     'ait': {'AIR_SWING': True, 'BLASER': True, 'BULB_COLLAR': False, 'BULB_FOCUS': True, 'BULB_FOCUS_MIN': 0.8,
             'CHEST_W': 0, 'CHIP_AIM': True, 'COLD_FRAC': 0.6, 'DRIP_FIRST': True, 'DRIP_NEAR': 8, 'DRIP_SUP': True,
             'EXACT_OTHERS': 2, 'FF': True, 'FF_HEAL': True, 'FFA': True, 'FFA_FOCUS': True, 'GRAPPLE': True,
             'GRAP_MIN_D': 2, 'HEAL_TARGET': True, 'HEAL_WPN': True, 'HEAL_WPN_WIS': 0, 'HUNT_N': 3, 'INV_ON': True,
-            'JUMP_REACH': True, 'KILL_POW': 1.0, 'MULTI_TARGET': 0, 'POIS_K': 1.0, 'RAW_HEAL': True,
+            'JUMP_REACH': True, 'MULTI_TARGET': 0, 'POIS_K': 1.0, 'RAW_HEAL': True,
             'SELF_ORDER': True, 'SUMMONS': True, 'SUMMON_W': True, 'SUM_PRE': True, 'SUM_PRE_D': 14,
             'SUPPORT': True, 'TELE_FLEE': True, 'TELE_KILL': True, 'TURRET_W': 3.0, 'TUR_FORCE': 0, 'TUR_LATE': 20,
             'TUR_NEAR': True, 'TUR_WALK': True, 'WARM_FRAC': 0.85, 'WIDE_ENDS': False},
@@ -5371,6 +5497,14 @@ def spend_leftover(enemy, items, A=None, B=None, cx=None, used=None):
     targets = [enemy] + sorted([x for x in Fight.getAliveEnemies() if x.summoned and x.cell is not None],
                                key=lambda x: me().distance(x) or 99)
     attacks = sorted([i for i in items if i.offensive and not i.special and not i.is_si and not i.heals_target and not (COVID_HOLD and i.id in HOLD_IDS)], key=lambda i: -i.cost)
+    try:
+        if FFA_N[0] > FFA_HOLD_N and m.cell is not None:
+            near_ = min([dist(m.cell.id, x.cell.id) for x in Fight.getAliveEnemies()
+                         if not x.summoned and x.cell is not None] or [99])
+            if (FFA_HOLD_T and Fight.turn <= FFA_HOLD_T) or (FFA_HOLD_D and near_ <= FFA_HOLD_D):
+                attacks = []
+    except Exception:
+        pass
     if LEFTOVER_NET:
         st_ = 1 + max(0, m.strength or 0) / 100.0; mg_ = 1 + max(0, m.magic or 0) / 100.0; nm_ = {}
         attacks = sorted(attacks, key=lambda i: -(leftover_net(i, enemy, st_, mg_, nm_) / max(1, i.cost)))
@@ -5556,6 +5690,7 @@ SUM_PRE_D = 14
 SUM_PRE_CHIPS = ('lightning_bulb',)
 BULB_COLLAR = True
 SUMMON_BASE = ('fire_bulb', 'iced_bulb', 'rocky_bulb')
+HEAL_SUMMONS = ('healer_bulb',)
 SUMMON_CHIPS = SUMMON_BASE + (SUM_PRE_CHIPS if SUM_PRE else ())
 PEPPER = False
 PEP_TURNS = 2
@@ -5630,6 +5765,67 @@ def bulb_ai():
             log('V10 bulb error ' + type(ex).__name__ + ': ' + str(ex)[:200])
         except Exception:
             pass
+def _heal_chips(m):
+    out = []
+    for c in (m.chips or []):
+        try:
+            ty = [f.type for f in (c.features or [])]
+            if 2 in ty and 1 not in ty and 13 not in ty:
+                out.append(c)
+        except Exception:
+            pass
+    return out
+def heal_bulb_ai():
+    pass
+    try:
+        m = me()
+        if m.cell is None:
+            return
+        heals = sorted(_heal_chips(m), key=lambda c: -(c.cost or 0))
+        owners = [a for a in Fight.getAliveAllies() if not a.summoned and a.cell is not None and (a.life or 0) > 0]
+        foes = [e for e in Fight.getAliveEnemies() if e.cell is not None and (e.life or 0) > 0 and not e.summoned]
+        def cast_on(t, need):
+            for ch in heals:
+                hot = any((f.turns or 0) > 0 for f in (ch.features or []))
+                for _ in range(3):
+                    try:
+                        if (ch.currentCooldown or 0) > 0 or (me().tp or 0) < (ch.cost or 99):
+                            break
+                        if not hot and ((t.maxLife or 1) - (t.life or 0)) < need:
+                            break
+                        if not me().canUseChip(ch, t) or not ok(me().useChip(ch, t)):
+                            break
+                    except Exception:
+                        break
+        if owners:
+            o = min(owners, key=lambda a: (a.life or 0) / max(1, a.maxLife or 1))
+            if dist(m.cell.id, o.cell.id) > 4 and (me().mp or 0) > 0:
+                try:
+                    me().moveToward(o.cell, max(0, min(me().mp or 0, dist(m.cell.id, o.cell.id) - 3)))
+                except Exception:
+                    pass
+            cast_on(o, 40)
+            if (me().mp or 0) > 0:
+                rc = reachable(me().cell.id, me().mp or 0)
+                best = None
+                for c, st in rc.items():
+                    if dist(c, o.cell.id) > 4 or c == o.cell.id:
+                        continue
+                    k = min([dist(c, e.cell.id) for e in foes] or [99])
+                    if best is None or k > best[0]:
+                        best = (k, c)
+                if best is not None and best[1] != me().cell.id:
+                    try:
+                        me().moveToward(Cell.get(best[1]))
+                    except Exception:
+                        pass
+            cast_on(o, 40)
+        cast_on(me(), 60)
+    except Exception as ex:
+        try:
+            log('V10 heal bulb error ' + type(ex).__name__ + ': ' + str(ex)[:200])
+        except Exception:
+            pass
 def pepper_ai():
     pass
     try:
@@ -5664,13 +5860,14 @@ def pepper_ai():
             log('V10 pepper error ' + type(ex).__name__ + ': ' + str(ex)[:200])
         except Exception:
             pass
-def summon_phase(enemy):
+def summon_phase(enemy, only=None):
     pass
     m = me(); trace = []
     if m.cell is None or enemy is None or not alive(enemy) or enemy.cell is None:
         return ''
     chips = my_chips(); ec = enemy.cell.id
-    for n in SUMMON_CHIPS:
+    fcells = [e.cell.id for e in Fight.getAliveEnemies() if not e.summoned and e.cell is not None and (e.life or 0) > 0] or [ec]
+    for n in (only if only is not None else SUMMON_CHIPS + HEAL_SUMMONS):
         ch = chips.get(n)
         if ch is None or (ch.currentCooldown or 0) > 0 or (ch.cost or 99) > (m.tp or 0):
             continue
@@ -5684,9 +5881,9 @@ def summon_phase(enemy):
                 c = cell_at(x + dx, y + dy)
                 if c is None or c.obstacle or not c.empty:
                     continue
-                cand.append((dist(c.id, ec), c.id, c))
+                cand.append((-min(dist(c.id, f) for f in fcells) if n in HEAL_SUMMONS else dist(c.id, ec), c.id, c))
         cand.sort(key=lambda t: (t[0], t[1]))
-        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else bulb_ai
+        fn = plant_ai if n == 'corn' else pepper_ai if n == 'chilli_pepper' else heal_bulb_ai if n in HEAL_SUMMONS else bulb_ai
         for _, _, c in cand[:14]:
             try:
                 if not m.canUseChipOnCell(ch, c):
@@ -5722,10 +5919,18 @@ def summon_pre(enemy):
     pass
     pep = PEPPER and (Fight.turn <= PEP_TURNS or (PEP_NEAR > 0 and enemy is not None and enemy.cell is not None
                                                   and me().cell is not None and dist(me().cell.id, enemy.cell.id) <= PEP_NEAR))
-    if not (SUM_PRE or pep) or enemy is None:
+    if enemy is None:
         return ''
     try:
         m = me(); chips = my_chips()
+        hs = [n for n in HEAL_SUMMONS if SUMMONS and chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
+              and (chips[n].cost or 99) <= (m.tp or 0)]
+        if hs and m.cell is not None:
+            s = summon_phase(enemy, only=hs)
+            if s:
+                return ' | presum: ' + s
+        if not (SUM_PRE or pep):
+            return ''
         pre = (SUM_PRE_CHIPS if SUM_PRE else ()) + (('chilli_pepper',) if pep else ())
         ready = [n for n in pre if chips.get(n) is not None and (chips[n].currentCooldown or 0) == 0
                  and (chips[n].cost or 99) <= (m.tp or 0)]
@@ -5739,9 +5944,46 @@ def summon_pre(enemy):
     except Exception as ex:
         log('V10 summon error ' + type(ex).__name__ + ': ' + str(ex)[:200])
         return ''
+def bulb_care():
+    pass
+    m = me(); out = []
+    try:
+        if m.cell is None:
+            return ''
+        bl = [a for a in Fight.getAliveAllies() if a.summoned and a.id != m.id and a.cell is not None and (a.life or 0) > 0
+              and any(n in HEAL_SUMMONS for n in [getattr(a, 'name', '') or ''])]
+        if not bl:
+            bl = [a for a in Fight.getAliveAllies() if a.summoned and a.id != m.id and a.cell is not None and (a.life or 0) > 0
+                  and _heal_chips(a)]
+        if not bl:
+            return ''
+        b = min(bl, key=lambda a: (a.life or 0) / max(1, a.maxLife or 1))
+        for c in (m.chips or []):
+            try:
+                it = Item(c, False, m.id)
+            except Exception:
+                continue
+            if (c.minRange or 0) < 1 or not it.types or (it.types & OFFENSIVE) or (it.types & MOVE_EFFECTS):
+                continue
+            if not (it.types & {E_REL_SHIELD, E_VITALITY}):
+                continue
+            if (c.currentCooldown or 0) > 0 or (m.tp or 0) < (c.cost or 99):
+                continue
+            if E_VITALITY in it.types and not (it.types & {E_REL_SHIELD}) and (b.life or 0) >= 0.8 * (b.maxLife or 1):
+                continue
+            try:
+                if m.canUseChip(c, b) and ok(m.useChip(c, b)):
+                    out.append('%s>bulb' % (c.name or '?')[:6])
+            except Exception:
+                pass
+    except Exception as ex:
+        log('V10 bulb care error ' + type(ex).__name__ + ': ' + str(ex)[:120])
+    return ' '.join(out)
 def summon_try(enemy):
     try:
         s = summon_phase(enemy)
+        c = bulb_care()
+        s = (s + ' ' + c).strip()
         return (' | sum: ' + s) if s else ''
     except Exception as ex:
         log('V10 summon error ' + type(ex).__name__ + ': ' + str(ex)[:200])
@@ -6161,7 +6403,6 @@ def air_swing(used):
         m.setWeapon(held0)
     return tr
 E_PERMUT = 11
-KILL_POW = 0
 TELE_KILL = False
 TELE_FLEE = False
 FLEE_LIFE = 0.35
@@ -6170,11 +6411,6 @@ FLEE_CELLS = 3
 INV_ON = False
 INV_CELLS = 6
 JUMP_END_SCAN = 30
-def kill_bonus(A1, B0):
-    pass
-    if KILL_POW <= 0:
-        return FFA_KILL
-    return KILL_POW * (10.0 + 0.5 * max(0.0, B0.get('power', 0) or 0)) / (100.0 + max(0.0, A1.get('power', 0) or 0))
 def jump_ends(cx, c1, mp, bcell):
     pass
     k = ('j', c1, mp, bcell)
@@ -6231,27 +6467,16 @@ def tele_kill_target(A, B, enemy, theirs, m):
                 best, bk = x, k
     return best
 FFA = False
-FFA_KILL = 0.15
 FFA_POW = 1.0
 FFA_N = [1]
 FFA_W = [1.0]
-def ffa_self(a, b, turn, d, los, key=None):
-    pass
-    bu = copy_side(b); bu['life'] = bu['max']; bu['pf'] = 0.0
-    return judge(LAST_CX, a, bu)
 def ffa_kill(cx, A1, e, t):
     pass
     a = copy_side(A1)
     oth = others_exact(cx, A1, e) if EXACT_OTHERS else others_threat(cx, A1, e)
     cx.last_reply = min(a['life'], oth)
     a['life'] -= oth
-    kb = kill_bonus(A1, cx.B0)
-    if a['life'] <= 0:
-        return min(kb, FFA_KILL)
-    d = 99
-    for O, _ in cx.others:
-        d = min(d, dist(e, O['cell']))
-    return kb + FFA_W[0] + (1.0 - FFA_W[0]) * ffa_self(a, cx.B0, t, d, True)
+    return judge_kill(cx, a, cx.B0)
 LAMA = [False]
 def turn():
     global LAST_LIVES
@@ -6309,7 +6534,7 @@ def turn():
             if sup_pre:
                 _GEO.clear(); _GEO_E.clear()
                 ALLY_ENTS[:] = [(x.cell.id, bool(x.summoned)) for x in mine if x.id != me().id and x.cell is not None]
-        if (SUM_PRE or PEPPER) and not boss:
+        if (SUM_PRE or PEPPER or SUMMONS) and not boss:
             _sp = summon_pre(enemy)
             if _sp:
                 sup_pre += _sp
@@ -6412,8 +6637,8 @@ def turn():
         k_search = cpu_ms()
         cxl = LAST_CX
         if FFA_N[0] > 1:
-            log('V10B T%d free-for-all n %d w %.2f | power %d, focus %s power %d life %d, kill worth %.2f' % (
-                Fight.turn, FFA_N[0], FFA_W[0], A.get('power', 0), enemy.name, B.get('power', 0), B['life'], kill_bonus(A, B)))
+            log('V10B T%d free-for-all n %d w %.2f | power %d, focus %s power %d life %d, kill gives %d power' % (
+                Fight.turn, FFA_N[0], FFA_W[0], A.get('power', 0), enemy.name, B.get('power', 0), B['life'], kill_power(A, B)))
         if cxl is not None and cxl.n_exact:
             log('V10E T%d stop %d exact replies %d on %d enemies, %d cells' % (Fight.turn, OPS_STOP, cxl.n_exact, len(cxl.ocx), len(cxl.oex)))
         if cxl is not None and (cxl.n_wide or mt_note):

@@ -652,3 +652,115 @@ A/B vs live (life leaf 1v1, value model elsewhere), all 0 errors / 0 cuts:
 
 Uploaded with `tools/equip_v11.py` (all 12 leeks, read-back identical); copy `data/ait/port/v11_live_20261130_antidote.min.py`,
 rollback `v11_live_20261130_lifeleaf.min.py`. This also changes the ladder (life lead instead of the value model).
+
+### Night 4 (official day 1) + soft antidote expectation (uploaded 2026-12-01 08:03 UTC)
+
+Night 4 at 170 of ~200 fights: **40 / 142, 92-36-42, 0.647** (night 3 0.620). By opponent rank (crawl ranking): 1-20 0.27,
+21-40 0.56, **41-70 0.52** (the 20th place: 0.86), 71+ 0.94. Mid-field healers draw us every time (SalomonSanto 5/5,
+Proutmouth 5/5, hypernavet 3/3). Vs the same 41-70 opponents: damage dealt 281 / turn for us and for the top 20, but poison
+**68** vs **152** a turn; they heal 225 / turn against us (185 vs the top 20); fights 37 vs 26 turns. Our TP: melee 29%
+(top 20 10%). Errors: 3 watchdog cuts (one each, turns 36-40).
+
+Cause found in the reply model: p >= 0.5 (queued poison past ~700) = sure cleanse, so all queued poison was written off
+and stacking more poison scored as a loss - the axe won. At MAG 399 / STR 389: axe ~320 for 6 TP (melee); flame thrower
+~180 direct + ~270 poison for 6 TP (range 2-8); toxin ~450 poison for 5 TP. Fix: always the expectation (poison x (1-p),
+reply TP - p x antidote cost). Uploaded on the owner's word before the A/B finished; copy
+`data/ait/port/v11_live_20261201_antisoft.min.py`, rollback `v11_live_20261130_antidote.min.py`. Shackle credit dropped
+(round 12 h2h 6-10, Payou ladder 2 / 7 discordant).
+
+## Round 2 of week 2 (tournament 14): free-for-all of 10, level 177 (template `data/ait/get_14_tpl.json`)
+
+One build: life 1926, STR 200, WIS 210, AGI 130, RES 390, SCI 70, MAG 126, TP 19, MP 6, 8 cores; bazooka, axe, grenade
+launcher; wall, armor, solidification, boxing glove, vampirization, devil strike, crushing, tranquilizer, wizardry,
+helmet, slow down, toxin, grapple, inversion, prism, healer bulb, rampart, loam, adrenaline. Nights 09:00 / 14:00 /
+19:00 UTC 12-01, official 05:00 UTC 12-02.
+
+**Judge check (server rig, `tools/ait/srv_br.py`, this template, 12 fights, 3 : 4 : 3 leeks):** live single-judge V11
+3.67 mean place, value model in free-for-all only (`v11vm`) 5.81, pre-judge V11 6.92. On last week's round-3 template
+(teleport hunting) the pre-judge build dealt more damage over 4 fights; on this kit the life judge survives twice as
+long. Kept the single judge, variants dropped (patch in the session scratchpad).
+
+**Never used by V11 before 12-01 10:03** (warm-up 1 placed-1st leeks per 10 turns alive: healer bulb 0.8, rampart 0.6,
+loam 0.5, devil strike 0.3, boxing glove 0.3): healer bulb (not in the summon list; the bulb AI only attacked), rampart /
+loam (ally-only: support is off without a leek ally), devil strike (range-0 circle 3 on the caster: any self-hit plan was
+dropped), boxing glove (push not simulated). Added, generic on the kit:
+- healing summons (`HEAL_SUMMONS`) before the plan whenever ready, on the free cell farthest from the enemy leeks;
+  `heal_bulb_ai` heals the summoner (heal over time whenever ready, the others while it misses 40+), stays within 4
+  cells of it on the cell farthest from the enemies; ~1,900 healed per leek-fight in the rig;
+- `bulb_care`: TP left after the plan -> rampart / loam on our healing bulb;
+- `self_splash`: a self-hit is priced (each hit through our own rel / abs shields) instead of dropping the plan;
+  range-0 strikes kept in `usable_from`; self damage 305 over 5 rig fights;
+- push: `push_land` (engine getPushLastAvailableCell) in the simulator, push-first plans (group 'push').
+
+Rig, 12 fights, 5 : 5, 0 errors: **new 4.78 mean place (top 3 42%, wins 11.7%, death turn 20.2, kills 1.08) vs live
+6.22 (18%, 3.3%, 15.6, 0.67)**; cuts 3 vs 2 (all during warm-up 1, server load). Warm-up 1 on the old file (our first 10
+fights): mean place 3.60 vs 5.51 for the others. **Uploaded 10:03 UTC 12-01** (owner's word), copy
+`data/ait/port/v11_live_20261201_r14kit.min.py`, rollback `v11_live_20261201_antisoft.min.py`; warm-up 1 fights started
+after 10:03 may already run it.
+
+**Opening hold (uploaded 10:53 UTC 12-01, owner: "Build it and rig it, upload if positive").** Warm-up 1 on the old file
+(74 crawled fights): mean place 4.52 (others 5.51, placed 1: first hit turn 3.1, placed 2-3: 3.5), we hit first on turn
+1.9 (axe dives on turn 1) from 5.3 cells, took 129 / turn from 0.33 hitters (placed 1-3: 83-92, 0.19-0.20), died turn
+17.5. `FFA_HOLD_N` 4 / `FFA_HOLD_D` 2 / `FFA_HOLD_T` 2 (60_search score_end + 90_main spend_leftover): while more than 4
+enemy leeks live, no non-killing hit on turns 1-2 nor from a cell within 2 of an enemy leek. Rig, 5 fights, live
+(kit build) 4 : A (distance only) 3 : B (distance + turns 1-2) 3: **B 3.80 mean place (top 3 60%, wins 27%, kills 1.87)**,
+A 6.23, live 6.22. Copy `data/ait/port/v11_live_20261201_holdb.min.py`, rollback `v11_live_20261201_r14kit.min.py`.
+Official tests of the kit build (before 10:53, `data/ait/r14test_all/`): first 12 = mean place 3.25 (warm-up 1 old file 4.52).
+
+**Official tests (real entrants, `data/ait/r14test_all` + `r14test_holdb`):** kit build 13 tests mean place 3.46 (0.726),
+hold B 16 tests 3.59 (0.712) - equal; both vs warm-up 1 old file 4.52 (0.61). B did change the opening as intended (first
+hit turn 4.6 vs 3.2, nearest enemy turns 1-3 at 7.9 vs 4.3 cells, taken 103 vs 144 / turn) but dealt half (69 vs 140 / turn)
+and killed less (0.75 vs 1.08). Rig C (turn hold only): kit 6.25, B 4.97, C 5.46 over 8 fights - B kept.
+**Leader AppleTree (warm-up 1, 1.88 over 109 fights):** grapples its OWN healer bulb ~14 times a fight (1,554 raw-WIS
+buffs on its summon: stackable +30-40 WIS -> bigger bulb heals), boxing glove pushes enemy leeks (391), heavy shields,
+0.15 hitters a turn. Tried `bulb_care` grapple-on-bulb + bulb care before the leftover spend: rig 4 fights 6.15 vs live
+B 4.85 (kills 0.65 vs 1.15: the leftover finishing shots matter more) - removed (scratchpad bcare_removed.txt). Our
+grapple-on-bulb needs the bulb in line: the planner would have to position for it.
+
+**Rig trap:** `srv_br.py` test scenarios run V11's LADDER profile (`mode+mode_3+main`) unless the uploaded copy has
+`RIG_AIT = True`; every free-for-all rig before 11:45 UTC 12-01 ran the wrong profile (why rig gains did not carry over).
+**Hunter (uploaded 11:55 UTC 12-01, owner: "be more aggressive with our changes between warmups"):** `ait_ffa` layer
+KILL_POW 3.0 (a kill's power worth 3x) + opening hold turns 1-2 only (FFA_HOLD_D 0: the distance rule halved our damage on
+the official tests). Tournament-profile rig (RIG_AIT copies, 5 : 5): 7 fights hunter 5.31 vs live B 5.69, wins 11% vs 0,
+kills 1.11 vs 0.60. **Official tests: hunter 10 = mean place 2.60 (0.822), 3 wins** - kit build 3.46 (13), B 3.59 (16).
+Copy `data/ait/port/v11_live_20261201_hunt.min.py`, rollback `v11_live_20261201_holdb.min.py`. Warm-up 2 (14:00) plays it.
+**H3 (KILL_POW 5, live 12:22-12:24 UTC):** tournament-profile rig 5 fights 4.00 vs hunter 6.60 / H2 (no hold) 5.53, but
+official tests 5 = 4 3 8 6 8 (mean place 5.80) vs the hunter's 2.60 -> reverted to the hunter at 12:24:29. Even with the
+right profile, V11-vs-V11 rigs mislead on attitude changes (kill appetite, hold); only the official tests / warm-ups decide.
+
+**Warm-up 2 (14:00-15:00 UTC 12-01, hunter, 65 fights, crawl via `tools/ait/live/`):** mean place 4.32, 7 wins (10.8%) -
+warm-up 1 old file 4.52; placed-1 leeks deal 174 / turn and take 81, we dealt 128 and took 154. We reached the last two
+17 times: 7 wins / 9 losses / 1 draw. 63% of our turns dealt no damage (placed 1: 50%); slow_down + tranquilizer 0.69 casts
+a turn (placed 1: 0.28): slow x3 + tranquilizer then step back - the reply model counts the denied MP as a reply avoided.
+An MP-denial weight `SHK_MP_W 0` in `ait_ffa` was rigged (12 fights 5.51 vs hunter 5.49, slow_down 15.2 -> 11.6 a fight)
+and dropped: neutral, and a per-shape profile knob (owner: "we want agnostic, adaptable AI in the end").
+
+**Battle-royale power (engine `State.giveBRPower` / `onPlayerDie`):** every entity +2 power at every new turn (permanent);
+a kill gives the killer 10 power (2 for a summon) + half the victim's power. Power multiplies every hit by (1 + power/100):
+FdHP (11 kills) grenaded us for 557 / 560 where the base is ~190 (fight 55169313, we were at full life vs its 1338).
+Who wins the last-two duel (1,436 duels of warm-up 2): life leader 59%, power leader 75%, leader on life x (1 + power/100)
+77%. Ahead on life but 20+ power behind: 31% (us 1 / 6). Subagent study over warm-ups 1 + 2 (2,407 fights, 1.05M pairs
+of leeks alive together, scripts + outputs `tools/ait/live/judge_study/`): who outlasts whom - life 68.9%, life x (1 + p/100)
+70.2% (6-4 alive 73.4%, 3 alive 74.1%, 2 alive 77.3% vs life 70.5 / 65.8 / 63.5); queued poison off the life +0.5;
+a kill's power gain fits the engine's formula (x1-1.5), the rest of the apparent kill value is stronger AIs making kills.
+With 10-7 alive life barely ranks (24% of pairs tied before turn 5): distance to the nearest enemy (1 cell ~ 19 HP) and
+enemies within 10 cells (~68 HP each) do - not modelled yet.
+
+**Power judge (live 15:06:11 UTC 12-01, copy `data/ait/port/v11_live_20261201_pjudge.min.py`, md5 638e6308):** the hunter
++ judge life x (1 + power/100). Official tests 4 (all after the upload): places 3 4 1 5 = 3.25, dealt 169 / turn, taken
+119, kills 1.75, 0 errors; its one duel (55171292) started 1760 vs 1884 life and we attacked and won. Rig 4 fights vs the
+hunter: 6.50 vs 4.50 (one cut on a judge leek at turn 9) - the rig and the tests disagree again. Daily tests: 0 left on 12-01.
+
+**Generic judge (built 12-01 ~16:00 UTC, NOT uploaded; = V11/src at commit time, copy
+`data/ait/port/v11_cand_20261201_generic.min.py`):** one rule for every fight. `judge` = expected share of the opposing
+sides we outlast; side strength = sum of max(0, life - queued poison) x (1 + power/100); P(outlast a side) = 0.5 + 0.5 x
+(us - side) / the larger full strength. Duel / team = one side (numerically identical to the old judge, checked on 20,000
+random positions incl. team fights after our teammates die); battle royale (`ffa_sides()`: FFA_N > 1 and fight type 3) =
+one side per enemy leek, the mean = expected place. A kill in the plan applies the engine rule (`kill_power`,
+`judge_kill`): our power + 10 + half the victim's, the victim outlasted - KILL_POW / kill_bonus / FFA_KILL / ffa_self
+removed, `ait_ffa` is now empty. Review subagent found 4 bugs, all fixed + tested: follow-up "chase" kills scored 0.95
+(> a real kill) in a free-for-all (rig kills 0.20 a fight before the fix, 0.85 after), the focus dying in its reply skipped
+the other leeks' threat, FFA_N > 1 also fires in team fights after teammates die (now fight type decides), a kill shrank
+the judge's scale. Prod API team ids read 0 for all 10 leeks of a battle-royale rig - not usable. Rig after fixes (4 fights
+5 : 5 vs the power judge): 5.80 vs 5.20, kills 0.85 vs 0.95, one cut on a generic leek (turn 9) - inconclusive by design.
+Kill value is now ~+0.08 judge units (10 alive) vs ~+0.7 under KILL_POW 3: less forced hunting; only real fights tell.

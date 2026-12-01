@@ -1,0 +1,51 @@
+// plain opponent: cast self buffs and shields, heal when hurt, walk in, shoot, then damage chips
+var enemy = getNearestEnemy();
+if (enemy == null) { return; }
+var me = getEntity();
+var chips = getChips();
+var selfTypes = [EFFECT_BUFF_STRENGTH, EFFECT_BUFF_AGILITY, EFFECT_BUFF_RESISTANCE, EFFECT_BUFF_WISDOM, EFFECT_BUFF_TP, EFFECT_BUFF_MP, EFFECT_RAW_BUFF_TP, EFFECT_RAW_BUFF_MP, EFFECT_ABSOLUTE_SHIELD, EFFECT_RELATIVE_SHIELD];
+var dmgTypes = [EFFECT_DAMAGE, EFFECT_POISON];
+for (var c in chips) {
+	var effs = getChipEffects(c);
+	if (count(effs) == 0) { continue; }
+	var t = effs[0][0];
+	if (inArray(selfTypes, t) && getCooldown(c) == 0 && getTP() >= getChipCost(c)) {
+		useChip(c, me);
+	}
+}
+for (var c in chips) {
+	var effs = getChipEffects(c);
+	if (count(effs) == 0) { continue; }
+	if (effs[0][0] == EFFECT_HEAL && getLife() < getTotalLife() * 0.6 && getCooldown(c) == 0 && getTP() >= getChipCost(c)) {
+		useChip(c, me);
+	}
+}
+moveToward(enemy);
+var weapons = getWeapons();
+for (var w in weapons) {
+	var guard = 0;
+	while (guard < 6 && getTP() >= getWeaponCost(w) + (getWeapon() == w ? 0 : 1) && canUseWeapon(w, enemy)) {
+		if (getWeapon() != w) { setWeapon(w); }
+		var r = useWeapon(enemy);
+		guard++;
+		if (r != USE_SUCCESS && r != USE_CRITICAL) { break; }
+	}
+}
+for (var c in chips) {
+	var effs = getChipEffects(c);
+	if (count(effs) == 0) { continue; }
+	if (!inArray(dmgTypes, effs[0][0])) { continue; }
+	var guard = 0;
+	while (guard < 6 && getCooldown(c) == 0 && getTP() >= getChipCost(c) && canUseChip(c, enemy)) {
+		var r = useChip(c, enemy);
+		guard++;
+		if (r != USE_SUCCESS && r != USE_CRITICAL) { break; }
+	}
+}
+for (var c in chips) {
+	var effs = getChipEffects(c);
+	if (count(effs) == 0) { continue; }
+	if (effs[0][0] == EFFECT_HEAL && getLife() < getTotalLife() && getCooldown(c) == 0 && getTP() >= getChipCost(c)) {
+		useChip(c, me);
+	}
+}

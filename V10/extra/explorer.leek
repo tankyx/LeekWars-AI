@@ -1,0 +1,198 @@
+// Explorer walk: stand on every free cell of the map in one fight, the four corners first (secret trophy
+// attempt). MP buffs every turn, then walk to the nearest unvisited cell until the MP run out; cells no walk
+// reaches (enclosed pockets) are entered - and left - with jump / teleportation. Never attacks.
+global VISITED = [:];
+global NB = null;
+global COUNT = 0;
+global FREE = 0;
+global CORNERS = [0, 17, 595, 612];
+
+function buildNeighbours() {
+	NB = [:];
+	for (var c = 0; c < 613; c++) {
+		if (isObstacle(c)) { continue; }
+		FREE++;
+		var x = getCellX(c);
+		var y = getCellY(c);
+		var r = [];
+		for (var d in [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+			var n = getCellFromXY(x + d[0], y + d[1]);
+			if (n != null && n >= 0 && !isObstacle(n)) { push(r, n); }
+		}
+		NB[c] = r;
+	}
+}
+
+function mark(c) {
+	if (VISITED[c] == null) { VISITED[c] = true; COUNT++; }
+}
+
+// cells reachable on foot from `from` (entities block): [nearest unvisited or null, map of reachable cells]
+function scan(from) {
+	var seen = [:];
+	seen[from] = true;
+	var frontier = [from];
+	var best = null;
+	while (count(frontier) > 0) {
+		var next = [];
+		var cands = [];
+		for (var c in frontier) {
+			for (var n in NB[c]) {
+				if (seen[n] != null) { continue; }
+				if (!isEmptyCell(n)) { continue; }
+				seen[n] = true;
+				if (best == null && VISITED[n] == null) { push(cands, n); }
+				push(next, n);
+			}
+		}
+		if (best == null && count(cands) > 0) {
+			// among the nearest unvisited cells, the one with the fewest unvisited neighbours (no stragglers)
+			var bd = 99;
+			for (var n in cands) {
+				var deg = 0;
+				for (var m in NB[n]) { if (VISITED[m] == null) { deg++; } }
+				if (deg < bd) { bd = deg; best = n; }
+			}
+		}
+		frontier = next;
+	}
+	return [best, seen];
+}
+
+function ready(chip) {
+	return getCooldown(chip) == 0 && getTP() >= getChipCost(chip);
+}
+
+function hop(chip, cell) {
+	if (!ready(chip) || !canUseChipOnCell(chip, cell)) { return false; }
+	var r = useChipOnCell(chip, cell);
+	if (r == USE_SUCCESS || r == USE_CRITICAL) { mark(getCell()); return true; }
+	return false;
+}
+
+// land as close to `goal` as the chip allows (used to leave a pocket or to close in on one)
+function hopToward(chip, range, goal, avoid) {
+	if (!ready(chip)) { return false; }
+	var from = getCell();
+	var best = null;
+	var bestD = getCellDistance(from, goal);
+	for (var c : var nb in NB) {
+		var d0 = getCellDistance(from, c);
+		if (d0 < 1 || d0 > range || !isEmptyCell(c)) { continue; }
+		if (avoid != null && avoid[c] != null) { continue; }
+		var d = getCellDistance(c, goal);
+		if (d < bestD) { bestD = d; best = c; }
+	}
+	if (best == null) { return false; }
+	return hop(chip, best);
+}
+
+function walkTo(target) {
+	var from = getCell();
+	var path = getPath(from, target);
+	var used = moveTowardCell(target);
+	if (used <= 0) { return false; }
+	if (path != null) {
+		for (var i = 0; i < used && i < count(path); i++) { mark(path[i]); }
+	}
+	mark(getCell());
+	return true;
+}
+
+// every cell done (or the fight is about to end): finish with a win
+function finish() {
+	if (COUNT < FREE && getTurn() < 63) { return; }
+	var en = getNearestEnemy();
+	var ws = getWeapons();
+	for (var pass = 0; pass < 4; pass++) {
+		for (var w in ws) {
+			var g2 = 0;
+			while (g2 < 12 && isAlive(en) && canUseWeapon(w, en) && getTP() >= getWeaponCost(w) + (getWeapon() == w ? 0 : 1)) {
+				g2++;
+				if (getWeapon() != w) { setWeapon(w); }
+				useWeapon(en);
+			}
+		}
+		if (!isAlive(en)) { return; }
+		var moved = 0;
+		if (getMP() > 0) { moved = moveToward(en); }
+		if (moved > 0) { mark(getCell()); }
+		else if (!hopToward(CHIP_JUMP, getChipMaxRange(CHIP_JUMP), getCell(en), null)) { hopToward(CHIP_TELEPORTATION, 12, getCell(en), null); }
+	}
+}
+
+if (NB == null) { buildNeighbours(); }
+mark(getCell());
+var me = getEntity();
+for (var chip in [CHIP_SEVEN_LEAGUE_BOOTS, CHIP_WINGED_BOOTS, CHIP_ACCELERATION, CHIP_LEATHER_BOOTS, CHIP_PRECIPITATION]) {
+	if (getCooldown(chip) == 0 && getTP() >= getChipCost(chip)) { useChip(chip, me); }
+}
+finish();
+var guard = 0;
+var gaveUp = null;
+while (guard < 90) {
+	guard++;
+	var from = getCell();
+	var res = scan(from);
+	var best = res[0];
+	var seen = res[1];
+	var goal = null;
+	if (goal == null) { goal = best; }
+	if (goal == null) {
+		// nothing left on foot: the nearest free cell never visited (a pocket, or we are inside one)
+		var farD = 999;
+		for (var c : var nb in NB) {
+			if (VISITED[c] != null || !isEmptyCell(c) || c == gaveUp) { continue; }
+			var d = getCellDistance(from, c);
+			if (d < farD) { farD = d; goal = c; }
+		}
+		if (goal == null) { break; }
+	}
+	if (seen[goal] != null) {
+		if (getMP() <= 0 || !walkTo(goal)) { break; }
+		continue;
+	}
+	// not reachable on foot
+	if (hop(CHIP_JUMP, goal) || hop(CHIP_TELEPORTATION, goal)) { continue; }
+	var near = null;
+	var nearD = getCellDistance(from, goal);
+	for (var c : var v in seen) {
+		var d = getCellDistance(c, goal);
+		if (d < nearD) { nearD = d; near = c; }
+	}
+	if (near != null && getMP() > 0) {
+		if (walkTo(near)) { continue; }
+	}
+	if (hopToward(CHIP_JUMP, 3, goal, seen) || hopToward(CHIP_TELEPORTATION, 12, goal, seen)) { continue; }
+	// no chip ready for it this turn: go on with whatever is left on foot
+	if (gaveUp == null) { gaveUp = goal; continue; }
+	break;
+}
+// end of the turn: enter an enclosed pocket now, so that the way out (jump, short cooldown) is ready next turn
+if (COUNT < FREE) {
+	var here = getCell();
+	var res2 = scan(here);
+	var useTele = ready(CHIP_TELEPORTATION);
+	var useJump = !useTele && ready(CHIP_JUMP) && getCooldown(CHIP_TELEPORTATION) <= 1;
+	if (res2[0] != null && getMP() > 0) { useTele = false; useJump = false; }
+	if (useTele || useJump) {
+		var pk = null;
+		var pd = 999;
+		var lim = useTele ? 12 : 3;
+		for (var c : var nb in NB) {
+			if (VISITED[c] != null || res2[1][c] != null || !isEmptyCell(c)) { continue; }
+			var d = getCellDistance(here, c);
+			if (d >= 1 && d <= lim && d < pd) { pd = d; pk = c; }
+		}
+		if (pk != null) { hop(useTele ? CHIP_TELEPORTATION : CHIP_JUMP, pk); }
+	}
+}
+finish();
+if (COUNT >= FREE) { sendAll(MESSAGE_CUSTOM, "done"); }
+else if (FREE - COUNT <= 40) {
+	// tell the escorts which cells are still missing so they (and the enemy they hold) get off them
+	var rem = [];
+	for (var c : var nb in NB) { if (VISITED[c] == null) { push(rem, c); } }
+	sendAll(MESSAGE_CUSTOM, rem);
+}
+debug("explorer T" + getTurn() + " visited " + COUNT + " / " + FREE + " mp " + getTotalMP() + " corners " + (VISITED[0] != null) + (VISITED[17] != null) + (VISITED[595] != null) + (VISITED[612] != null));
